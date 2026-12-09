@@ -35,7 +35,7 @@
         <activity
             android:supportsPictureInPicture="true"
             android:resizeableActivity="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:name=".PlayerActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"

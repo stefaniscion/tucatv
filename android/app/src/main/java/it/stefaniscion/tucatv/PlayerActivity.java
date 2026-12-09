@@ -2,9 +2,11 @@ package it.stefaniscion.tucatv;
 
 import android.app.*;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -16,9 +18,17 @@ import android.widget.*;
 import java.util.ArrayList;
 import org.json.*;
 import org.videolan.libvlc.*;
+import org.videolan.libvlc.interfaces.IMedia;
 import org.videolan.libvlc.util.VLCVideoLayout;
 
 public class PlayerActivity extends Activity {
+
+    private static java.lang.ref.WeakReference<PlayerActivity> current = new java.lang.ref.WeakReference<>(null);
+
+    static void dismissSystemPip() {
+        PlayerActivity activity = current.get();
+        if (Build.VERSION.SDK_INT >= 26 && activity != null && activity.isInPictureInPictureMode()) activity.finish();
+    }
 
     private String language;
 
@@ -37,7 +47,7 @@ public class PlayerActivity extends Activity {
     private Button previous, next;
     private LinearLayout overlay;
     private FrameLayout root;
-    private boolean seeking, failed;
+    private boolean seeking, failed, pipSession;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final int orange = Color.rgb(255, 138, 36);
 
@@ -161,6 +171,7 @@ public class PlayerActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        current = new java.lang.ref.WeakReference<>(this);
         language = I18n.language(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         applyImmersiveMode();
@@ -289,10 +300,13 @@ public class PlayerActivity extends Activity {
                     title.setText(service.title);
                     status.setText(tr(service.status));
                     failed = event.type == MediaPlayer.Event.EncounteredError;
-                    if (event.type == MediaPlayer.Event.Playing) {
-                        updatePip();
-                        wake();
-                    }
+                    if (event.type == MediaPlayer.Event.Playing) wake();
+                    if (
+                        event.type == MediaPlayer.Event.Playing ||
+                        event.type == MediaPlayer.Event.Paused ||
+                        event.type == MediaPlayer.Event.EndReached ||
+                        event.type == MediaPlayer.Event.Vout
+                    ) updatePip();
                 });
             if (getIntent().hasExtra("url")) {
                 service.setSource(
@@ -369,9 +383,7 @@ public class PlayerActivity extends Activity {
         PopupMenu options = new PopupMenu(this, anchor);
         options.getMenu().add(0, 1, 0, tr("Retry"));
         options.getMenu().add(0, 2, 0, tr("Fit"));
-        if (
-            Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture")
-        ) options.getMenu().add(0, 3, 0, "PiP");
+        if (supportsSystemPip()) options.getMenu().add(0, 3, 0, "PiP");
         options.getMenu().add(0, 4, 0, tr("Stop playback"));
         options.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -404,44 +416,76 @@ public class PlayerActivity extends Activity {
         if (service != null) service.open();
     }
 
-    private void updatePip() {
+    private boolean supportsSystemPip() {
+        if (Build.VERSION.SDK_INT < 26) return false;
+        int deviceType = getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK;
+        return (
+            deviceType != Configuration.UI_MODE_TYPE_TELEVISION &&
+            !getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK) &&
+            getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        );
+    }
+
+    private PictureInPictureParams pipParams() {
+        double ratio = 16.0 / 9;
+        IMedia.VideoTrack track = player == null ? null : player.getCurrentVideoTrack();
+        if (track != null && track.width > 0 && track.height > 0) {
+            ratio = (double) track.width / track.height;
+            if (track.sarNum > 0 && track.sarDen > 0) ratio *= (double) track.sarNum / track.sarDen;
+        }
+        // Android constrains regular PiP window aspect ratios.
+        Rational aspect =
+            ratio <= 1 / 2.39
+                ? new Rational(100, 239)
+                : ratio >= 2.39
+                  ? new Rational(239, 100)
+                  : new Rational(Math.max(4185, (int) Math.round(ratio * 10000)), 10000);
+        PictureInPictureParams.Builder params = new PictureInPictureParams.Builder().setAspectRatio(aspect);
+        Rect bounds = new Rect();
         if (
-            Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture")
-        ) {
-            PictureInPictureParams.Builder params = new PictureInPictureParams.Builder().setAspectRatio(
-                new Rational(16, 9)
-            );
-            if (Build.VERSION.SDK_INT >= 31) params
-                .setAutoEnterEnabled(player != null && player.isPlaying())
-                .setSeamlessResizeEnabled(true);
-            setPictureInPictureParams(params.build());
+            !isInPictureInPictureMode() && video != null && video.getGlobalVisibleRect(bounds)
+        ) params.setSourceRectHint(bounds);
+        if (Build.VERSION.SDK_INT >= 31) params
+            .setAutoEnterEnabled(player != null && player.isPlaying())
+            .setSeamlessResizeEnabled(true);
+        return params.build();
+    }
+
+    private void updatePip() {
+        if (Build.VERSION.SDK_INT < 26 || !supportsSystemPip()) return;
+        try {
+            setPictureInPictureParams(pipParams());
+        } catch (IllegalStateException | IllegalArgumentException | SecurityException unavailable) {
+            android.util.Log.d("TucaTV", "Unable to update system PiP parameters", unavailable);
+        }
+    }
+
+    private boolean trySystemPip() {
+        if (
+            Build.VERSION.SDK_INT < 26 || !supportsSystemPip() || !attached || service == null || !service.hasSession()
+        ) return false;
+        if (isInPictureInPictureMode()) return true;
+        try {
+            return enterPictureInPictureMode(pipParams());
+        } catch (IllegalStateException | IllegalArgumentException | SecurityException unavailable) {
+            return false;
         }
     }
 
     private void pip() {
-        if (
-            Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture")
-        ) {
-            try {
-                updatePip();
-                enterPictureInPictureMode(
-                    new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9)).build()
-                );
-            } catch (IllegalStateException e) {
-                status.setText(tr("Picture-in-Picture unavailable: audio continues in the background."));
-            }
-        }
+        if (!trySystemPip()) status.setText(tr("Picture-in-Picture unavailable: audio continues in the background."));
     }
 
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (player != null && player.isPlaying()) pip();
+        if (Build.VERSION.SDK_INT < 31 && player != null && player.isPlaying()) trySystemPip();
     }
 
     @Override
     public void onPictureInPictureModeChanged(boolean inPip, Configuration config) {
         super.onPictureInPictureModeChanged(inPip, config);
+        if (inPip) pipSession = true;
         overlay.setVisibility(inPip ? View.GONE : View.VISIBLE);
         if (!inPip) {
             restoreFullscreenLayout();
@@ -524,6 +568,7 @@ public class PlayerActivity extends Activity {
 
     private void returnToCatalogue() {
         if (service != null) service.captureProgress();
+        if (trySystemPip()) return;
         detachVideo();
         finish();
     }
@@ -556,6 +601,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (Build.VERSION.SDK_INT >= 26 && !isInPictureInPictureMode()) pipSession = false;
         if (!I18n.language(this).equals(language)) {
             recreate();
             return;
@@ -573,8 +619,12 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        if (current.get() == this) current.clear();
         detachVideo();
-        if (service != null) service.uiListener = null;
+        if (service != null) {
+            service.uiListener = null;
+            if (pipSession && isFinishing() && service.hasSession()) service.stopPlayback();
+        }
         if (bound) {
             unbindService(connection);
             bound = false;

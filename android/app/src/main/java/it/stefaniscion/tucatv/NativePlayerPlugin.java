@@ -412,7 +412,6 @@ public class NativePlayerPlugin extends Plugin {
                 return;
             }
             Intent intent = new Intent(getActivity(), PlayerActivity.class);
-            intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             getActivity().startActivity(intent);
             call.resolve();
         });
@@ -423,6 +422,7 @@ public class NativePlayerPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             PlaybackService service = PlaybackService.current;
             if (service != null) service.stopPlayback();
+            PlayerActivity.dismissSystemPip();
             ((MainActivity) getActivity()).refreshMiniPlayer();
             JSObject state = playbackState();
             state.put("progress", PlaybackService.takeProgress(getContext(), !restoredProgress));

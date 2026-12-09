@@ -73,7 +73,7 @@ Install the [Python development dependencies](desktop/requirements-dev.txt) befo
 
 ## Playback and catalogue
 
-Use the player controls to skip back or forward by 15 seconds when the stream is seekable. Returning to the catalogue keeps playback in the mini-player. Use the player controls to return to full size or stop playback.
+Use the player controls to skip back or forward by 15 seconds when the stream is seekable. Returning to the catalogue keeps playback in system Picture-in-Picture on compatible Android phones and tablets, or in the in-app mini-player when system PiP is unavailable and on Android TV. Use the player controls to return to full size or stop playback.
 
 In the channel grid, hold **OK** on a remote, long-press on touch, right-click, or use **Shift+F10** to open channel actions. **Back** closes the menu and restores focus to the channel.
 
