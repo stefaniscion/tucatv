@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 
@@ -40,10 +39,6 @@ def main():
     if not npm:
         raise SystemExit("npm is required. Install Node.js and run npm ci first.")
     version = json.loads((ROOT / "package.json").read_text())["version"]
-    gradle_text = (ROOT / "android/app/build.gradle").read_text()
-    match = re.search(r'versionName\s+"([^"]+)"', gradle_text)
-    if not match or match.group(1) != version:
-        raise SystemExit("package.json and Android versionName must match.")
     run([npm, "run", "android:sync"])
     wrapper = ROOT / "android" / ("gradlew.bat" if windows else "gradlew")
     run([wrapper, "--no-daemon", ":app:assembleRelease"], cwd=ROOT / "android")

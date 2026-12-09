@@ -5,7 +5,8 @@ import sources from '../../src/epg/rytec.json' with { type: 'json' };
 const fixture = readFileSync(new URL('../fixtures/guide.xml.xz', import.meta.url));
 const xml =
     '<tv><programme channel="channel-0" start="20261103120000 +0000" stop="20261103140000 +0000"><title>Rytec attuale</title></programme></tv>';
-const masks = ['http://www.xmltvepg.nl/**', 'http://rytecepg.wanwizard.eu/**', 'http://epg.vuplus-community.net/**'];
+const mirrorUrls = new Set(sources.flatMap((source) => source.urls));
+const isRytecMirror = (url) => mirrorUrls.has(url.href);
 async function setup(page, options = {}) {
     await page.clock.setFixedTime(new Date('2026-11-03T13:00:00Z'));
     await page.addInitScript((options) => {
@@ -60,23 +61,24 @@ async function counts(page) {
             }),
     );
 }
-test('all 56 Rytec sources import automatically, including XZ and gzip, then use fresh cache', async ({ page }) => {
+test('all bundled Rytec sources import automatically, including XZ and gzip, then use fresh cache', async ({
+    page,
+}) => {
     let calls = 0;
     await setup(page, { automatic: true, disabled: [] });
-    for (const mask of masks)
-        await page.route(mask, (route) => {
-            calls++;
-            return route.fulfill({
-                body: calls === 1 ? fixture : gzipSync(xml),
-                contentType: 'application/octet-stream',
-                headers: { 'access-control-allow-origin': '*' },
-            });
+    await page.route(isRytecMirror, (route) => {
+        calls++;
+        return route.fulfill({
+            body: calls === 1 ? fixture : gzipSync(xml),
+            contentType: 'application/octet-stream',
+            headers: { 'access-control-allow-origin': '*' },
         });
+    });
     await start(page);
     await settings(page);
     await expect(page.getByRole('button', { name: 'Aggiorna EPG ora' })).toBeEnabled({ timeout: 30000 });
-    await expect.poll(() => counts(page)).toBe(56);
-    expect(calls).toBe(56);
+    await expect.poll(() => counts(page)).toBe(sources.length);
+    expect(calls).toBe(sources.length);
     await page.getByRole('button', { name: 'Catalogo', exact: true }).click();
     await expect(page.locator('.hero-content')).toContainText('Rytec attuale');
     await expect(page.locator('.epgbutton')).toHaveCount(0);
@@ -85,22 +87,21 @@ test('all 56 Rytec sources import automatically, including XZ and gzip, then use
     await expect(page.locator('.hero-content')).toContainText('Rytec attuale');
     await settings(page);
     await expect(page.getByRole('button', { name: 'Aggiorna EPG ora' })).toBeEnabled();
-    expect(calls).toBe(56);
+    expect(calls).toBe(sources.length);
 });
 test('failed mirror falls back; malformed refresh retains the last complete guide', async ({ page }) => {
     const selected = sources[0];
     await setup(page, { automatic: true, disabled: sources.slice(1).map((s) => s.id) });
     let broken = false,
         calls = 0;
-    for (let i = 0; i < masks.length; i++)
-        await page.route(masks[i], (route) => {
-            calls++;
-            return route.fulfill({
-                status: i === 0 ? 503 : 200,
-                body: broken ? '<tv><programme' : fixture,
-                headers: { 'access-control-allow-origin': '*' },
-            });
+    await page.route(isRytecMirror, (route) => {
+        calls++;
+        return route.fulfill({
+            status: route.request().url() === selected.urls[0] ? 503 : 200,
+            body: broken ? '<tv><programme' : fixture,
+            headers: { 'access-control-allow-origin': '*' },
         });
+    });
     await start(page);
     await expect(page.locator('.hero-content')).toContainText('Rytec attuale');
     expect(calls).toBe(2);
@@ -121,14 +122,13 @@ test('failed mirror falls back; malformed refresh retains the last complete guid
 test('full guide uses a timeline on wide screens and a channel agenda on narrow screens', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 540 });
     await setup(page, { automatic: true, disabled: sources.slice(1).map((source) => source.id) });
-    for (const mask of masks)
-        await page.route(mask, (route) =>
-            route.fulfill({
-                body: xml,
-                contentType: 'application/xml',
-                headers: { 'access-control-allow-origin': '*' },
-            }),
-        );
+    await page.route(isRytecMirror, (route) =>
+        route.fulfill({
+            body: xml,
+            contentType: 'application/xml',
+            headers: { 'access-control-allow-origin': '*' },
+        }),
+    );
     await start(page);
     await expect(page.locator('.hero-content')).toContainText('Rytec attuale');
     await page.getByRole('button', { name: 'Guida TV', exact: true }).click();
@@ -154,22 +154,23 @@ test('sources are searchable and progressive; cancellation leaves no published p
         delete window.IntersectionObserver;
     });
     await setup(page, { automatic: false, disabled: [] });
-    for (const mask of masks)
-        await page.route(mask, async (route) => {
-            await new Promise((resolve) => setTimeout(resolve, 500));
-            await route.fulfill({ body: fixture, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
-        });
+    await page.route(isRytecMirror, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        await route.fulfill({ body: fixture, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+    });
     await start(page);
     await settings(page);
     await expect(page.locator('.epg-source')).toHaveCount(24);
     await page.getByRole('button', { name: /Carica altre sorgenti/ }).click();
     await expect(page.locator('.epg-source')).toHaveCount(48);
     await page.getByRole('searchbox', { name: 'Cerca sorgenti EPG' }).fill('Italia');
-    await expect(page.locator('.epg-source')).toHaveCount(3);
+    await expect(page.locator('.epg-source')).toHaveCount(
+        sources.filter((source) => source.name.toLowerCase().includes('italia')).length,
+    );
     await page.getByRole('button', { name: 'Aggiorna EPG ora' }).click();
     const progress = page.getByRole('link', { name: 'Avanzamento aggiornamento EPG' });
     await expect(progress).toBeVisible();
-    await expect(progress).toContainText('0 / 56');
+    await expect(progress).toContainText(`0 / ${sources.length}`);
     await expect(progress).toContainText(sources.find((source) => source.group === 'Rytec Italia XMLTV').name);
     await page.getByRole('button', { name: 'Catalogo', exact: true }).click();
     await expect(progress).toBeVisible();

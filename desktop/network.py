@@ -21,16 +21,12 @@ def valid_url(value):
 
 
 def conditional_header(value):
-    return (
-        value
-        if isinstance(value, str) and len(value) <= 1024 and "\r" not in value and "\n" not in value
-        else ""
-    )
+    return value if isinstance(value, str) and len(value) <= 1024 and "\r" not in value and "\n" not in value else ""
 
 
 def transfer(url, sink, limit, on_progress=None, conditions=None):
     valid_url(url)
-    headers = {"Accept-Encoding": "identity", "User-Agent": "TucaTV/0.13.3"}
+    headers = {"Accept-Encoding": "identity", "User-Agent": "TucaTV"}
     conditions = conditions or {}
     etag = conditional_header(conditions.get("etag"))
     last_modified = conditional_header(conditions.get("lastModified"))
@@ -104,9 +100,7 @@ class PlaylistDownloads:
     def download(self, url, on_progress=None, conditions=None):
         stream = tempfile.TemporaryFile()
         try:
-            size, headers, not_modified = transfer(
-                url, stream, 256 * 1024 * 1024, on_progress, conditions
-            )
+            size, headers, not_modified = transfer(url, stream, 256 * 1024 * 1024, on_progress, conditions)
             if not_modified:
                 stream.close()
                 return {"notModified": True}

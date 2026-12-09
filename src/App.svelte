@@ -845,7 +845,6 @@
             <span class="dot"></span>
             {$t('Everything on your device')}
             <p>{$t('No account. Just your TV.')}</p>
-            <small>{$t('TucaTV / VERSION 0.13.3')}</small>
         </div>
     </aside>
     <main>
