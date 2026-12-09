@@ -449,10 +449,14 @@ class Window(QMainWindow):
             self.place_mini()
 
     def place_mini(self):
-        width = min(248, self.stack.width() * 2 // 5, self.stack.height() * 2 // 5)
-        height = width * 9 // 16
+        try:
+            video_width, video_height = self.player.video_get_size()
+        except Exception:
+            video_width = video_height = 0
+        aspect = video_width / video_height if video_width and video_height else 16 / 9
+        width = min(180, self.stack.width() // 3, max(1, round(self.stack.height() * 0.25 * aspect)))
+        height = max(1, round(width / aspect))
         gap = 12
-        self.catalogue_layout.setContentsMargins(0, 0, 0, height + 2 * gap)
         self.video.setGeometry(
             self.catalogue.width() - width - gap, self.catalogue.height() - height - gap, width, height
         )
@@ -473,7 +477,6 @@ class Window(QMainWindow):
     def show_player(self):
         if self.mini:
             self.mini = False
-            self.catalogue_layout.setContentsMargins(0, 0, 0, 0)
             self.video.setParent(self.screen)
             self.player_layout.insertWidget(1, self.video, 1)
             self.attach_video()
@@ -491,7 +494,6 @@ class Window(QMainWindow):
         self.queue = PlaybackQueue()
         if self.mini:
             self.mini = False
-            self.catalogue_layout.setContentsMargins(0, 0, 0, 0)
             self.video.setParent(self.screen)
             self.player_layout.insertWidget(1, self.video, 1)
             self.attach_video()

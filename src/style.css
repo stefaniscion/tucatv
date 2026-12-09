@@ -1275,17 +1275,6 @@ select:focus-visible {
     text-overflow: ellipsis;
     max-width: 95%;
 }
-.card-favorite {
-    position: absolute;
-    right: 0;
-    bottom: 34px;
-    padding: 3px;
-    background: #171717;
-    border: 0;
-    color: #ff8a24;
-    min-width: 32px;
-    min-height: 32px;
-}
 .catalog-note {
     font-size: 11px;
 }
@@ -1427,9 +1416,6 @@ select:focus-visible {
     }
     .catalog-hero {
         min-height: 430px;
-    }
-    .card-favorite {
-        min-width: 44px;
     }
     .catalog-tabs button {
         font-size: 18px;
@@ -3344,21 +3330,19 @@ body,
 .jump-control span {
     font-size: 23px;
 }
-.shell.mini-docked {
-    --mini-width: min(38vw, 38dvh, 248px);
-    --mini-gutter: 12px;
-    --mini-bottom: max(var(--mini-gutter), env(safe-area-inset-bottom));
-    height: calc(100dvh - var(--mini-width) * 9 / 16 - var(--mini-gutter) - var(--mini-bottom));
-}
 .cinema.mini {
+    --mini-width: min(33vw, 180px, calc(25dvh * var(--mini-aspect)));
+    --mini-height: calc(var(--mini-width) / var(--mini-aspect));
     position: fixed;
-    inset: auto max(var(--mini-gutter), env(safe-area-inset-right)) max(var(--mini-gutter), env(safe-area-inset-bottom))
-        auto;
+    left: calc(12px + (100vw - var(--mini-width) - 24px) * var(--mini-x));
+    top: calc(12px + (100dvh - var(--mini-height) - 24px) * var(--mini-y));
     width: var(--mini-width);
+    height: var(--mini-height);
     min-width: 0;
-    height: auto;
     min-height: 0;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: var(--mini-aspect);
+    touch-action: none;
+    cursor: grab;
     z-index: 20;
 }
 .mini-controls button {
@@ -3423,4 +3407,9 @@ body,
 .guide-tv .guide-agenda button {
     min-height: 56px;
     font-size: 1rem;
+}
+
+.media-open,
+.hero-content .actions button {
+    touch-action: manipulation;
 }

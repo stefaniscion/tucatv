@@ -47,7 +47,8 @@ test('unsupported device languages fall back to English', async ({ browser }) =>
 test('settings persist and apply startup catalogue defaults without losing favorites', async ({ page }) => {
     await start(page);
     await page.getByRole('button', { name: 'Esplora la demo', exact: true }).click();
-    await page.locator('.card-favorite').first().click();
+    await page.locator('.media-open').first().click({ button: 'right' });
+    await page.locator('.channel-menu button[aria-pressed]').click();
     await page.getByRole('button', { name: 'Impostazioni', exact: true }).click();
     await page.getByRole('combobox', { name: 'Vista iniziale', exact: true }).selectOption('list');
     await page.getByRole('combobox', { name: 'Sezione iniziale', exact: true }).selectOption('vod');

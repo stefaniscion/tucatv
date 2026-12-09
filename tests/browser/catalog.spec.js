@@ -405,8 +405,13 @@ test('series episodes resume in the player and keep playing in the catalogue', a
     const mini = page.locator('.cinema.mini');
     await expect(mini).toBeVisible();
     const bounds = await mini.boundingBox();
-    expect(bounds.width).toBeLessThanOrEqual(248);
-    expect(bounds.height).toBeLessThanOrEqual(140);
+    expect(bounds.width).toBeLessThanOrEqual(180);
+    expect(bounds.height).toBeLessThanOrEqual(102);
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x - 55, bounds.y - 60, { steps: 4 });
+    await page.mouse.up();
+    expect((await mini.boundingBox()).x).toBeLessThan(bounds.x);
     for (const viewport of [
         { width: 390, height: 800 },
         { width: 1280, height: 720 },
@@ -414,9 +419,30 @@ test('series episodes resume in the player and keep playing in the catalogue', a
         await page.setViewportSize(viewport);
         const dock = await mini.boundingBox();
         const catalogue = await page.locator('main').boundingBox();
-        expect(catalogue.y + catalogue.height).toBeLessThanOrEqual(dock.y);
+        expect(catalogue.y + catalogue.height).toBeGreaterThan(dock.y + dock.height);
         expect(dock.y + dock.height).toBeLessThan(viewport.height);
     }
     await expect(video).toHaveJSProperty('currentTime', 30);
     await expect(page.locator('.series-episodes')).toBeVisible();
+});
+
+test('shelf touch hold opens actions without playing and leaves no plus button', async ({ page }) => {
+    await seed(page, [list('a', channels(4))]);
+    const tile = page.locator('.media-open').first();
+    await expect(page.locator('.card-favorite')).toHaveCount(0);
+    await tile.dispatchEvent('pointerdown', {
+        pointerType: 'touch',
+        pointerId: 1,
+        button: 0,
+        clientX: 10,
+        clientY: 10,
+    });
+    const menu = page.locator('.channel-menu');
+    await expect(menu).toBeVisible();
+    await tile.dispatchEvent('pointerup', { pointerType: 'touch', pointerId: 1 });
+    await tile.dispatchEvent('click');
+    await expect(menu).toBeVisible();
+    await expect(page.locator('.cinema')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(tile).toBeFocused();
 });

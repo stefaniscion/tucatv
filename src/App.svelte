@@ -963,12 +963,7 @@
 
 <svelte:window onkeydown={keys} onlanguagechange={refreshDeviceLocale} onfocus={refreshDeviceLocale} />
 {#if intro}<Intro ondone={() => (intro = false)} />{/if}
-<div
-    class="shell tv-mode tv-first"
-    class:android-shell={isAndroid}
-    class:mini-docked={!!selected && page !== 'player' && !isNative}
-    inert={intro}
->
+<div class="shell tv-mode tv-first" class:android-shell={isAndroid} inert={intro}>
     <aside>
         <a class="brand" href="#home" onclick={() => nav('playlists')}
             ><img class="brand-mark" src="/tucatv-mark.svg" alt={$t('Toucan beak')} /> TucaTV<span class="beta"
@@ -1386,6 +1381,7 @@
                 {#if view === 'catalog' && group === '__all' && !query}<Catalog
                         items={displayItems}
                         {lastChannel}
+                        guide={catalogMode === 'live' ? openGuide : null}
                         mode={catalogMode}
                         {play}
                         {favorite}

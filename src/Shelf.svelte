@@ -5,7 +5,7 @@
     import { kind } from './catalog.js';
     import { tick } from 'svelte';
     import { focusControl } from './tv-navigation.js';
-    let { row, play, favorite, favorites, now, oncategory } = $props();
+    let { row, actions, now, oncategory } = $props();
     let limit = $state(8),
         host;
     let shown = $derived(row.items.slice(0, limit));
@@ -29,7 +29,12 @@
     <div class="shelf-track" bind:this={host}>
         {#each shown as c}
             <article class="media-card" class:poster={kind(c) === 'vod'}>
-                <button class="media-open" onclick={() => play(c)} aria-label={$t('Play ') + c.name}
+                <button
+                    class="media-open"
+                    use:actions={c}
+                    aria-haspopup="dialog"
+                    aria-keyshortcuts="Shift+F10 ContextMenu"
+                    aria-label={$t('Play ') + c.name}
                     ><div class="media-art">
                         <Logo src={c.logo} name={c.name} /><span class="media-type"
                             >{kind(c) === 'live' ? 'LIVE' : 'VOD'}</span
@@ -37,11 +42,6 @@
                     </div>
                     <h3>{c.name}</h3>
                     <p>{kind(c) === 'live' ? now(c)?.title || $t('Guide unavailable') : c.group}</p></button
-                ><button
-                    class="card-favorite"
-                    aria-label={$t('Favorite: ') + c.name}
-                    aria-pressed={favorites.includes(c.url)}
-                    onclick={() => favorite(c)}>{favorites.includes(c.url) ? '♥' : '＋'}</button
                 >
             </article>
         {/each}

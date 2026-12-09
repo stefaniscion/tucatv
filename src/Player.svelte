@@ -28,6 +28,10 @@
         duration = $state(0),
         position = $state(0),
         seekWindow = $state(null),
+        aspect = $state(16 / 9),
+        miniX = $state(1),
+        miniY = $state(1),
+        drag = null,
         buffering = $state(true),
         settings = $state(false),
         hideTimer;
@@ -48,6 +52,26 @@
         if (document.fullscreenElement) document.exitFullscreen?.();
         else if (shell.requestFullscreen) shell.requestFullscreen().catch(() => {});
         else video?.webkitEnterFullscreen?.();
+    }
+    function dragStart(event) {
+        if (!mini || event.button !== 0 || event.target.closest('button')) return;
+        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, miniX, miniY, moved: false };
+        shell.setPointerCapture(event.pointerId);
+    }
+    function dragMove(event) {
+        if (!drag || drag.id !== event.pointerId) return;
+        const dx = event.clientX - drag.x,
+            dy = event.clientY - drag.y;
+        if (Math.hypot(dx, dy) > 8) drag.moved = true;
+        if (!drag.moved) return;
+        const fraction = (value) => Math.min(1, Math.max(0, value));
+        miniX = fraction(drag.miniX + dx / Math.max(1, window.innerWidth - shell.offsetWidth - 24));
+        miniY = fraction(drag.miniY + dy / Math.max(1, window.innerHeight - shell.offsetHeight - 24));
+    }
+    function dragEnd(event) {
+        if (drag?.id !== event.pointerId) return;
+        if (!drag.moved && event.type === 'pointerup') onexpand();
+        drag = null;
     }
     function seek(value) {
         if (video && seekWindow)
@@ -74,6 +98,7 @@
             muted = v.muted;
             volume = v.volume;
             duration = v.duration;
+            if (v.videoWidth && v.videoHeight) aspect = v.videoWidth / v.videoHeight;
             position = v.currentTime;
             const ranges = v.seekable;
             seekWindow = null;
@@ -94,8 +119,8 @@
             update();
             wake();
         };
-        ['timeupdate', 'durationchange', 'progress', 'emptied', 'play', 'pause', 'volumechange'].forEach((e) =>
-            v.addEventListener(e, update),
+        ['timeupdate', 'durationchange', 'progress', 'emptied', 'play', 'pause', 'volumechange', 'resize'].forEach(
+            (e) => v.addEventListener(e, update),
         );
         v.addEventListener('waiting', waiting);
         v.addEventListener('loadstart', waiting);
@@ -104,8 +129,8 @@
         v.addEventListener('error', ready);
         update();
         return () => {
-            ['timeupdate', 'durationchange', 'progress', 'emptied', 'play', 'pause', 'volumechange'].forEach((e) =>
-                v.removeEventListener(e, update),
+            ['timeupdate', 'durationchange', 'progress', 'emptied', 'play', 'pause', 'volumechange', 'resize'].forEach(
+                (e) => v.removeEventListener(e, update),
             );
             v.removeEventListener('waiting', waiting);
             v.removeEventListener('loadstart', waiting);
@@ -123,7 +148,16 @@
     class:failed={!!error}
     class:mini
     bind:this={shell}
-    onpointermove={wake}
+    style:--mini-aspect={aspect}
+    style:--mini-x={miniX}
+    style:--mini-y={miniY}
+    onpointerdown={dragStart}
+    onpointermove={(event) => {
+        if (mini) dragMove(event);
+        else wake();
+    }}
+    onpointerup={dragEnd}
+    onpointercancel={dragEnd}
     onfocusin={wake}
     onkeydown={keys}
     aria-label={$t('Video player')}
