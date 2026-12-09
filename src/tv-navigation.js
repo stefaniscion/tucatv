@@ -41,6 +41,27 @@ export function moveFocus(key, root = document) {
         focusControl(candidates[0]);
         return;
     }
+    const cardGrid = current.closest('.tv-grid');
+    if (cardGrid && current.matches('.tv-tile')) {
+        const rect = current.getBoundingClientRect();
+        const gridCandidates = candidates
+            .filter((element) => element !== current && cardGrid.contains(element))
+            .map((el) => ({ el, rect: el.getBoundingClientRect() }));
+        const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+        const aligned = horizontal
+            ? gridCandidates.filter(({ rect: other }) => other.top < rect.bottom && other.bottom > rect.top)
+            : gridCandidates;
+        const gridResult = directionalTarget(rect, aligned, key);
+        if (gridResult) {
+            focusControl(gridResult.el);
+            return;
+        }
+        if (key === 'ArrowRight') return;
+        if (key === 'ArrowLeft') {
+            focusControl(document.querySelector('aside button.chosen, aside button'));
+            return;
+        }
+    }
     const result = directionalTarget(
         current.getBoundingClientRect(),
         candidates.filter((el) => el !== current).map((el) => ({ el, rect: el.getBoundingClientRect() })),

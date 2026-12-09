@@ -37,6 +37,49 @@ public class PlaybackService extends Service {
     private String playlistId = "",
         currentUrl = "";
 
+    private boolean vod;
+    private long resumeMs, lastProgress, knownDuration;
+    private static final java.util.Map<String, JSONObject> pendingProgress = new java.util.LinkedHashMap<>();
+
+    static JSONArray takeProgress(Context context, boolean restore) {
+        JSONArray result = new JSONArray();
+        if (restore) {
+            for (Object value : context.getSharedPreferences("vod-progress", MODE_PRIVATE).getAll().values()) {
+                try {
+                    result.put(new JSONObject((String) value));
+                } catch (JSONException | ClassCastException ignored) {}
+            }
+        } else {
+            for (JSONObject entry : pendingProgress.values()) result.put(entry);
+        }
+        pendingProgress.clear();
+        return result;
+    }
+
+    private void saveProgress(boolean ended) {
+        if (!vod || !confirmed || player == null || currentUrl.isEmpty()) return;
+        long duration = player.getLength(),
+            position = player.getTime();
+        if (duration > 0) knownDuration = duration;
+        if (knownDuration <= 0 || (!ended && position < 5000)) return;
+        try {
+            JSONObject record = new JSONObject();
+            record.put("playlistId", playlistId);
+            record.put("url", currentUrl);
+            record.put("duration", knownDuration);
+            record.put("position", position);
+            record.put("ended", ended);
+            record.put("at", System.currentTimeMillis());
+            String key = playlistId + "|" + currentUrl;
+            pendingProgress.put(key, record);
+            getSharedPreferences("vod-progress", MODE_PRIVATE).edit().putString(key, record.toString()).apply();
+        } catch (JSONException ignored) {}
+    }
+
+    public void captureProgress() {
+        saveProgress(false);
+    }
+
     public boolean hasSession() {
         return !stopped && player != null && queue != null && queue.length() > 0;
     }
@@ -171,7 +214,20 @@ public class PlaybackService extends Service {
                             .apply();
                     }
                     break;
+                case MediaPlayer.Event.SeekableChanged:
+                case MediaPlayer.Event.TimeChanged:
+                    if (resumeMs > 0 && player.isSeekable() && player.getLength() > 0) {
+                        long position = Math.min(resumeMs, player.getLength());
+                        resumeMs = 0;
+                        player.setTime(position);
+                    }
+                    if (SystemClock.elapsedRealtime() - lastProgress >= 5000) {
+                        lastProgress = SystemClock.elapsedRealtime();
+                        saveProgress(false);
+                    }
+                    break;
                 case MediaPlayer.Event.Paused:
+                    saveProgress(false);
                     status = "Paused";
                     break;
                 case MediaPlayer.Event.Buffering:
@@ -182,6 +238,8 @@ public class PlaybackService extends Service {
                     abandonFocus();
                     break;
                 case MediaPlayer.Event.EndReached:
+                    saveProgress(true);
+                    confirmed = false;
                     status = "Playback ended";
                     abandonFocus();
                     break;
@@ -238,11 +296,15 @@ public class PlaybackService extends Service {
         resumeAfterFocus = false;
     }
 
-    public void setSource(String handle, String owner, int selected) {
+    public void setSource(String handle, String owner, int selected, boolean onDemand, long resume) {
         PlaybackQueue next = preparedQueues.remove(handle);
         if (next == null) return;
+        saveProgress(false);
+        confirmed = false;
         if (queue != null) queue.close();
         queue = next;
+        vod = onDemand;
+        resumeMs = resume;
         playlistId = owner;
         index = Math.max(0, Math.min(selected, queue.length() - 1));
         open();
@@ -263,9 +325,11 @@ public class PlaybackService extends Service {
         String scheme = Uri.parse(url).getScheme();
         if (!"http".equals(scheme) && !"https".equals(scheme)) return;
         ensureForeground();
-        player.stop();
+        saveProgress(false);
         confirmed = false;
+        player.stop();
         currentUrl = url;
+        knownDuration = 0;
         title = item.optString("title", "TucaTV");
         status = "Connecting…";
         Media media = new Media(engine, Uri.parse(url));
@@ -277,6 +341,7 @@ public class PlaybackService extends Service {
 
     public void change(int step) {
         if (queue != null && index + step >= 0 && index + step < queue.length()) {
+            resumeMs = 0;
             index += step;
             open();
         }
@@ -309,6 +374,7 @@ public class PlaybackService extends Service {
     }
 
     public void stopPlayback() {
+        saveProgress(false);
         stopped = true;
         if (player != null) player.stop();
         abandonFocus();

@@ -12,6 +12,7 @@
     import { refreshAtStartup } from './startup-refresh.js';
     import { readTextStream, parsePlaylistStream, formatBytes, yieldUI } from './playlist-import.js';
     import Player from './Player.svelte';
+    import { groupSeries, progressEntry } from './vod.js';
     import Intro from './Intro.svelte';
     import Catalog from './Catalog.svelte';
     import { separator, kind, indexCatalogue, filterCatalogue, currentGuide } from './catalog.js';
@@ -23,6 +24,7 @@
         NativePlayer,
         nativeText,
         nativePlaylist,
+        nativeDeviceInfo,
         playbackState,
         resumePlayback,
         stopPlayback,
@@ -53,13 +55,23 @@
     let loading = $state(null),
         failedSource = $state(''),
         tvMode = true,
+        tvDevice = $state(false),
         currentPlayback = $state(null),
         startupRefreshing = $state(false),
         refreshLabel = $state(''),
         searchQuery = $state('');
     let categoryEditor = $state(null),
         lastOpened = $state.raw({}),
-        guideChannel = $state('');
+        guideChannel = $state(''),
+        series = $state(null),
+        progress = $state.raw({}),
+        resumeItem = $state(null),
+        returnPage = 'channels',
+        resumeAt = 0,
+        lastProgressWrite = 0,
+        playbackOrigin,
+        actionOrigin,
+        guideOrigin = '';
     let playbackPoll,
         playbackSubscription,
         destroyed = false;
@@ -84,7 +96,7 @@
         const ids = channels.map((c) => c.tvg),
             revision = $epgState.revision,
             now = clock;
-        if (!storageReady) return;
+        if (!storageReady || page === 'guide' || catalogMode === 'vod') return;
         const request = ++guideRequest;
         const timer = setTimeout(() => {
             lookupGuide(
@@ -93,7 +105,7 @@
                 now,
             )
                 .then((items) => {
-                    if (request === guideRequest && !destroyed) rytecPrograms = items;
+                    if (request === guideRequest && !destroyed && page !== 'guide') rytecPrograms = items;
                 })
                 .catch(() => {});
         }, 150);
@@ -138,9 +150,14 @@
         }
         try {
             lastOpened = (await get('tuca-last-opened')) || {};
+            progress = (await get('tuca-vod-progress')) || {};
         } catch {}
         storageReady = true;
         void startEpg(lists);
+        if (isAndroid)
+            nativeDeviceInfo()
+                .then(({ tv }) => (tvDevice = tv))
+                .catch(() => {});
         await tick();
         ensureFocus();
         if (isNative) {
@@ -162,7 +179,16 @@
         if ($settings.refreshOnStartup) await autoRefresh();
     }
     function acceptPlayback(state) {
-        currentPlayback = isAndroid && state.available ? state : null;
+        currentPlayback = isNative && state.available ? state : null;
+        for (const entry of state.progress || [])
+            recordProgress(
+                entry.url,
+                entry.position / 1000,
+                entry.duration / 1000,
+                entry.ended,
+                entry.playlistId,
+                entry.at,
+            );
         if (state.lastPlayed)
             rememberOpened({ url: state.lastPlayed.url }, state.lastPlayed.playlistId, state.lastPlayed.at);
     }
@@ -181,7 +207,7 @@
     }
     async function stopCurrent() {
         try {
-            await stopPlayback();
+            acceptPlayback(await stopPlayback());
             currentPlayback = null;
             await tick();
             ensureFocus();
@@ -240,9 +266,21 @@
         catalogIndex = $derived(indexCatalogue(channels)),
         groups = $derived(['__all', '__favorites', ...catalogIndex[catalogMode + 'Groups']]),
         filtered = $derived(filterCatalogue(catalogIndex[catalogMode], searchQuery, group, favorites)),
+        groupedVod = $derived(groupSeries(catalogIndex.vod)),
+        displayItems = $derived(
+            catalogMode === 'vod' ? filterCatalogue(groupedVod, searchQuery, group, favorites) : filtered,
+        ),
         guideChannels = $derived(catalogIndex.live.filter((channel) => channel.tvg)),
         guideIndex = $derived(currentGuide([...programs, ...rytecPrograms], clock)),
-        lastChannel = $derived(lastOpenedChannel(catalogIndex[catalogMode], lastOpened[active]));
+        lastChannel = $derived.by(() => {
+            const item = lastOpenedChannel(catalogIndex[catalogMode], lastOpened[active]);
+            return catalogMode === 'vod' && item
+                ? displayItems.find(
+                      (result) =>
+                          result.url === item.url || result.episodes?.some((episode) => episode.url === item.url),
+                  ) || item
+                : item;
+        });
     async function save() {
         try {
             await set('tucatv', { lists, favorites: $state.snapshot(favorites) });
@@ -580,7 +618,7 @@
         hls.attachMedia(video);
     }
     function mediaError() {
-        if (!video?.getAttribute('src') || page !== 'player' || playbackError) return;
+        if (!video?.getAttribute('src') || !selected || playbackError) return;
         if (
             playbackMode === 'auto' &&
             !fallbackUsed &&
@@ -630,20 +668,67 @@
         lists = lists.map((p) => (p.id === id ? { ...p, hiddenGroups: hidden } : p));
         group = '__all';
     }
-    async function play(c) {
+    function recordProgress(item, position, duration, ended = false, owner = selectedOwner, at = Date.now()) {
+        if (typeof item !== 'string' && (!item || kind(item) !== 'vod')) return;
+        const entry = progressEntry(position, duration, ended);
+        if (!entry || !owner) return;
+        const key = owner + '\n' + (typeof item === 'string' ? item : item.url);
+        if (
+            progress[key]?.at > at ||
+            (progress[key]?.position === entry.position && progress[key]?.watched === entry.watched)
+        )
+            return;
+        progress = { ...progress, [key]: { ...entry, at } };
+        set('tuca-vod-progress', progress).catch(() => {});
+    }
+    const savedProgress = (item) => progress[active + '\n' + item.url];
+    async function play(c, position) {
+        if (c.episodes) {
+            actionOrigin = document.activeElement;
+            series = c;
+            page = 'series';
+            await tick();
+            focusControl(document.querySelector('.series-episodes button'));
+            return;
+        }
+        const saved = kind(c) === 'vod' ? savedProgress(c) : null;
+        if (position === undefined && saved?.position) {
+            actionOrigin = document.activeElement;
+            resumeItem = c;
+            await tick();
+            document.querySelector('.resume-dialog')?.showModal();
+            return;
+        }
+        playbackOrigin = actionOrigin?.isConnected && position !== undefined ? actionOrigin : document.activeElement;
         if (separator(c)) {
             message = 'This entry is a separator: select an actual channel.';
             return;
         }
         if (opening) return;
+        saveWebProgress();
         selectedOwner = active;
         if (isNative) {
             opening = true;
             message = 'Preparing playback…';
             try {
-                const pool = filtered.some((x) => x.url === c.url) ? filtered : [c, ...filtered];
+                const pool =
+                    page === 'series'
+                        ? series.episodes
+                        : kind(c) === 'vod'
+                          ? [c]
+                          : filtered.some((x) => x.url === c.url)
+                            ? filtered
+                            : [c, ...filtered];
                 const index = pool.findIndex((x) => x.url === c.url);
-                await NativePlayer.play({ url: c.url, title: c.name, playlistId: active, queue: pool, index });
+                await NativePlayer.play({
+                    url: c.url,
+                    title: c.name,
+                    playlistId: active,
+                    queue: pool,
+                    index,
+                    vod: kind(c) === 'vod',
+                    resumeMs: Math.round((position || 0) * 1000),
+                });
                 message = '';
             } catch {
                 message = 'Unable to open the native player.';
@@ -654,13 +739,15 @@
         }
         const request = ++playRequest;
         stop();
+        if (page !== 'player') returnPage = page;
+        resumeAt = position || 0;
         selected = c;
         page = 'player';
         message = '';
         playbackError = '';
         fallbackUsed = false;
         await tick();
-        if (request !== playRequest || page !== 'player') return;
+        if (request !== playRequest || !video) return;
         if (location.protocol === 'https:' && new URL(c.url).protocol === 'http:') {
             fail(
                 'TucaTV did not start this HTTP source from an HTTPS page, to avoid browser blocking or automatic URL upgrades. Use the Android app or VLC; for browser playback, ask your provider for a compatible HTTPS source.',
@@ -679,6 +766,40 @@
             video.src = c.url;
             video.play().catch(() => {});
         }
+    }
+    function saveWebProgress(ended = false) {
+        if (video) recordProgress(selected, video.currentTime, video.duration, ended);
+    }
+    function miniPlayer() {
+        saveWebProgress();
+        page = returnPage;
+        tick().then(() =>
+            focusControl(
+                playbackOrigin?.isConnected
+                    ? playbackOrigin
+                    : document.querySelector('.tv-tile, .series-episodes button'),
+            ),
+        );
+    }
+    function closeWebPlayback() {
+        saveWebProgress();
+        ++playRequest;
+        stop();
+        selected = null;
+        if (page === 'player') page = returnPage;
+    }
+    function answerResume(position) {
+        const item = resumeItem;
+        if (item && position === 0) {
+            const updated = { ...progress };
+            updated[active + '\n' + item.url] = { position: 0, watched: false, at: Date.now() };
+            progress = updated;
+            set('tuca-vod-progress', progress).catch(() => {});
+        }
+        document.querySelector('.resume-dialog')?.close();
+        resumeItem = null;
+        if (position !== undefined && item) play(item, position);
+        else focusControl(actionOrigin);
     }
     async function saveEpgUrl(value) {
         const url = value.trim();
@@ -702,15 +823,23 @@
         if (!setLocale(value)) message = 'Unable to save settings.';
     }
     function nav(p) {
-        ++playRequest;
-        stop();
         categoryEditor = null;
         page = p;
         message = '';
     }
-    function openGuide(channel) {
+    async function openGuide(channel) {
         guideChannel = channel?.tvg || '';
+        guideOrigin = channel?.name || '';
         nav('guide');
+        if (guideChannel) {
+            await tick();
+            requestAnimationFrame(() => {
+                if (page !== 'guide') return;
+                focusControl(
+                    document.querySelector('.guide-row.requested .guide-channel-button, .guide-channel-picker'),
+                );
+            });
+        }
     }
     function progressKey(event, destination) {
         if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return;
@@ -749,11 +878,28 @@
         programs = [];
     }
     function changeChannel(step) {
-        const pool = filtered;
+        const pool =
+            returnPage === 'series' && series ? series.episodes : kind(selected) === 'vod' ? [selected] : filtered;
         const i = pool.findIndex((c) => c.url === selected?.url);
         if (pool.length) play(pool[(i + step + pool.length) % pool.length]);
     }
     function back() {
+        if (resumeItem) {
+            answerResume();
+            return;
+        }
+        const channelMenu = document.querySelector('.channel-menu[open]');
+        if (channelMenu) {
+            channelMenu.close();
+            return;
+        }
+        if (page === 'series') {
+            nav('channels');
+            tick().then(() =>
+                focusControl(actionOrigin?.isConnected ? actionOrigin : document.querySelector('.tv-tile')),
+            );
+            return;
+        }
         if (categoryEditor) {
             categoryEditor = null;
             tick().then(ensureFocus);
@@ -769,10 +915,17 @@
         }
         if (page === 'guide') {
             nav('channels');
+            tick().then(() =>
+                focusControl(
+                    [...document.querySelectorAll('.tv-tile')].find(
+                        (tile) => tile.getAttribute('aria-label') === $t('Play ') + guideOrigin,
+                    ) || document.querySelector('.tv-tile'),
+                ),
+            );
             return;
         }
         if (page === 'player') {
-            nav('channels');
+            miniPlayer();
             return;
         }
         if (tvMode && !document.activeElement?.closest('aside')) {
@@ -801,7 +954,10 @@
         e.preventDefault();
         if (e.repeat && performance.now() - lastDirection < 90) return;
         lastDirection = performance.now();
-        moveFocus(e.key, intro ? document.querySelector('.startup') : document);
+        moveFocus(
+            e.key,
+            document.querySelector('dialog[open]') || (intro ? document.querySelector('.startup') : document),
+        );
     }
 </script>
 
@@ -952,6 +1108,7 @@
             </div>{/if}
         {#if !storageReady}<div class="empty">{$t('Loading your library…')}</div>{:else if page === 'guide'}
             <Guide
+                tv={tvDevice}
                 channels={guideChannels}
                 customPrograms={programs}
                 playlists={lists}
@@ -964,6 +1121,32 @@
                 {clock}
                 requestedChannel={guideChannel}
             />
+        {:else if page === 'series' && series}
+            {@const nextEpisode = series.episodes.find((item) => !savedProgress(item)?.watched)}
+            <section class="series-page">
+                <button onclick={back}>← {$t('Back to channels')}</button>
+                <h1>{series.name}</h1>
+                {#if nextEpisode}<button class="primary" onclick={() => play(nextEpisode)}
+                        >{$t('Next episode')} · {nextEpisode.name}</button
+                    >{/if}
+                <div class="series-episodes">
+                    {#each series.episodes as item, index (item.url)}
+                        {#if !index || series.episodes[index - 1].season !== item.season}
+                            <h2>{$t('Season')} {item.season}</h2>
+                        {/if}
+                        <button onclick={() => play(item)}>
+                            <strong>{item.name}</strong>
+                            <small
+                                >{savedProgress(item)?.watched
+                                    ? $t('Watched')
+                                    : savedProgress(item)?.position
+                                      ? $t('In progress')
+                                      : ''}</small
+                            >
+                        </button>
+                    {/each}
+                </div>
+            </section>
         {:else if page === 'epg'}
             <EpgSettings
                 {lists}
@@ -1196,7 +1379,7 @@
                     ><span>{filtered.length.toLocaleString($locale)} {$t('items')}</span>
                 </div>
                 {#if view === 'catalog' && group === '__all' && !query}<Catalog
-                        items={filtered}
+                        items={displayItems}
                         {lastChannel}
                         mode={catalogMode}
                         {play}
@@ -1208,7 +1391,7 @@
                             view = 'list';
                         }}
                     />{:else}<TVCatalog
-                        items={filtered}
+                        items={displayItems}
                         {play}
                         {favorite}
                         {favorites}
@@ -1219,21 +1402,20 @@
                     <p>{$t('Add a playlist to find all your channels here.')}</p>
                     <button class="primary" onclick={() => nav('playlists')}>{$t('Add playlist ↗')}</button>
                 </div>{/if}
-        {:else}
-            <div class="watch-heading">
-                <button class="textbutton" onclick={() => nav('channels')}>{$t('← Your TV')}</button><span
-                    >TUCA PLAYER</span
-                >
-            </div>
+        {/if}
+        {#if selected && !isNative}
             <Player
                 error={playbackError}
                 onexternal={exportSelected}
                 {video}
+                mini={page !== 'player'}
+                onexpand={() => (page = 'player')}
+                onclose={closeWebPlayback}
                 channel={selected}
                 programme={now(selected)}
                 favorite={favorites.includes(selected.url)}
                 mode={playbackMode}
-                onback={() => nav('channels')}
+                onback={miniPlayer}
                 onprevious={() => changeChannel(-1)}
                 onnext={() => changeChannel(1)}
                 onretry={() => play(selected)}
@@ -1247,29 +1429,25 @@
                     bind:this={video}
                     autoplay
                     playsinline
-                    onloadeddata={() => clearTimeout(playbackTimer)}
+                    onloadeddata={() => {
+                        clearTimeout(playbackTimer);
+                        if (resumeAt && Number.isFinite(video.duration)) {
+                            video.currentTime = Math.min(resumeAt, video.duration);
+                            resumeAt = 0;
+                        }
+                    }}
+                    ontimeupdate={() => {
+                        if (Date.now() - lastProgressWrite > 5000) {
+                            lastProgressWrite = Date.now();
+                            saveWebProgress();
+                        }
+                    }}
+                    onpause={() => saveWebProgress()}
+                    onended={() => saveWebProgress(true)}
                     onplaying={() => rememberOpened(selected)}
                     onerror={mediaError}><track kind="captions" /></video
                 >
             </Player>
-            <div class="watch-info">
-                <div>
-                    <p class="eyebrow">{kind(selected) === 'vod' ? 'ON DEMAND' : $t('UP NEXT')}</p>
-                    <h2>
-                        {kind(selected) === 'vod'
-                            ? selected.name
-                            : next(selected)?.title || $t('The next programme, when available.')}
-                    </h2>
-                    <p>
-                        {kind(selected) === 'vod'
-                            ? 'On demand · ' + selected.group
-                            : next(selected)
-                              ? time(next(selected).start)
-                              : $t('Connect an XMLTV guide to your playlist.')}
-                    </p>
-                </div>
-                <div class="keyboard-hint">{$t('Space · Play / pause')}<br />{$t('F · Full screen')}</div>
-            </div>
         {/if}
         <footer>
             TucaTV <span>{$t('Your TV. Your pace.')}</span><span
@@ -1278,3 +1456,21 @@
         </footer>
     </main>
 </div>
+
+{#if resumeItem}
+    <dialog
+        class="resume-dialog"
+        oncancel={(event) => {
+            event.preventDefault();
+            answerResume();
+        }}
+    >
+        <h2>{$t('Resume where you left off?')}</h2>
+        <p>{resumeItem.name}</p>
+        <button class="primary" onclick={() => answerResume(savedProgress(resumeItem)?.position || 0)}
+            >{$t('Resume')}</button
+        >
+        <button onclick={() => answerResume(0)}>{$t('Start over')}</button>
+        <button onclick={() => answerResume()}>{$t('Close')}</button>
+    </dialog>
+{/if}

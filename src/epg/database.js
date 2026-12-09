@@ -93,29 +93,22 @@ export async function lookupGuide(ids, enabled, now = Date.now()) {
     const db = await database(),
         result = [];
     const unique = [...new Set(ids.filter(Boolean))];
-    for (let offset = 0; offset < unique.length; offset += 100) {
+    for (let offset = 0; offset < unique.length; offset += 12) {
         const tx = db.transaction('programmes'),
             index = tx.objectStore('programmes').index('channelStart');
         await Promise.all(
-            unique.slice(offset, offset + 100).map(
+            unique.slice(offset, offset + 12).map(
                 (id) =>
                     new Promise((resolve, reject) => {
                         let current,
                             next,
                             currentRank = Infinity,
                             nextRank = Infinity;
-                        const r = index.openCursor(IDBKeyRange.bound([id, now - 86400000], [id, now + 14 * 86400000]));
+                        const r = index.getAll(IDBKeyRange.bound([id, now - 86400000], [id, now + 14 * 86400000]));
                         r.onsuccess = () => {
-                            const cursor = r.result;
-                            if (!cursor) {
-                                if (current) result.push(current);
-                                if (next) result.push(next);
-                                resolve();
-                                return;
-                            }
-                            const p = cursor.value,
-                                priority = generations.get(p.generation);
-                            if (priority !== undefined) {
+                            for (const p of r.result) {
+                                const priority = generations.get(p.generation);
+                                if (priority === undefined) continue;
                                 if (p.start <= now && p.end > now && priority < currentRank) {
                                     current = p;
                                     currentRank = priority;
@@ -128,7 +121,9 @@ export async function lookupGuide(ids, enabled, now = Date.now()) {
                                     nextRank = priority;
                                 }
                             }
-                            cursor.continue();
+                            if (current) result.push(current);
+                            if (next) result.push(next);
+                            resolve();
                         };
                         r.onerror = () => reject(r.error);
                     }),
@@ -159,25 +154,18 @@ export async function lookupSchedule(ids, enabled, from, to) {
                     new Promise((resolve, reject) => {
                         let selectedRank = Infinity,
                             items = [];
-                        const request = index.openCursor(
-                            IDBKeyRange.bound([id, from - 86400000], [id, to], false, true),
-                        );
+                        const request = index.getAll(IDBKeyRange.bound([id, from - 86400000], [id, to], false, true));
                         request.onsuccess = () => {
-                            const cursor = request.result;
-                            if (!cursor) {
-                                result.push(...items);
-                                resolve();
-                                return;
-                            }
-                            const programme = cursor.value,
-                                priority = generations.get(programme.generation);
-                            if (priority !== undefined && programme.end > from && programme.start < to) {
+                            for (const programme of request.result) {
+                                const priority = generations.get(programme.generation);
+                                if (priority === undefined || programme.end <= from) continue;
                                 if (priority < selectedRank) {
                                     selectedRank = priority;
                                     items = [programme];
                                 } else if (priority === selectedRank) items.push(programme);
                             }
-                            cursor.continue();
+                            result.push(...items);
+                            resolve();
                         };
                         request.onerror = () => reject(request.error);
                     }),

@@ -333,5 +333,18 @@
     "No channels with guide identifiers": "No channels with guide identifiers",
     "The playlist needs tvg-id values to match channels with EPG programmes.": "The playlist needs tvg-id values to match channels with EPG programmes.",
     "Too many simultaneous imports": "Too many simultaneous imports",
-    "Unsupported language": "Unsupported language"
+    "Unsupported language": "Unsupported language",
+    "Back 15 seconds": "Back 15 seconds",
+    "Forward 15 seconds": "Forward 15 seconds",
+    "Resume where you left off?": "Resume where you left off?",
+    "Resume": "Resume",
+    "Start over": "Start over",
+    "Next episode": "Next episode",
+    "Watched": "Watched",
+    "In progress": "In progress",
+    "Earlier": "Earlier",
+    "Later": "Later",
+    "Now": "Now",
+    "Arrows: move selection · OK: open · Hold OK for more actions": "Arrows: move selection · OK: open · Hold OK for more actions",
+    "Season": "Season"
 }

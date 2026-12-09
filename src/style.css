@@ -3096,7 +3096,7 @@ body,
 
 .tv-first .tv-card {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px;
+    grid-template-columns: minmax(0, 1fr);
     align-items: center;
     min-width: 0;
     border: 1px solid #353535;
@@ -3109,27 +3109,6 @@ body,
     border: 0;
     background: transparent;
     min-width: 0;
-}
-.tv-first .tv-card-actions {
-    display: flex;
-    align-self: stretch;
-    flex-direction: column;
-    justify-content: center;
-}
-.tv-first .tv-favorite,
-.tv-first .tv-guide {
-    width: 40px;
-    height: 44px;
-    min-height: 44px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: #ff8a24;
-    font-size: 24px;
-    scroll-margin: 24px;
-}
-.tv-first .tv-guide {
-    font-size: 18px;
 }
 .tv-first .tv-card button:focus {
     background: #39220f;
@@ -3315,4 +3294,97 @@ body,
     .epg-sources {
         grid-template-columns: 1fr;
     }
+}
+
+.player-title {
+    flex: 1;
+    text-align: center;
+    font-size: clamp(1rem, 2.3vw, 2rem);
+}
+.cinema-top .player-title + .top-spacer {
+    display: none;
+}
+.center-controls {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: flex;
+    align-items: center;
+    gap: clamp(12px, 5vw, 72px);
+}
+.center-controls button {
+    min-width: 52px;
+    min-height: 52px;
+    background: #191714e8;
+    border-radius: 50%;
+}
+.cinema.mini {
+    position: fixed;
+    inset: auto 16px 16px auto;
+    width: min(32vw, 360px);
+    min-width: min(180px, 90vw);
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 16 / 9;
+    z-index: 20;
+}
+.mini-controls {
+    position: absolute;
+    inset: auto 0 0;
+    display: flex;
+    justify-content: flex-end;
+    background: #000a;
+}
+.channel-menu,
+.resume-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(90vw, 440px);
+    padding: 24px;
+    border: 1px solid #625344;
+    border-radius: 16px;
+    background: #201b17;
+    color: #fff;
+}
+.channel-menu::backdrop,
+.resume-dialog::backdrop {
+    background: #0009;
+}
+.channel-menu button,
+.resume-dialog button {
+    display: block;
+    margin-top: 8px;
+    width: 100%;
+    min-height: 48px;
+    text-align: left;
+}
+.series-episodes {
+    display: grid;
+    gap: 8px;
+    margin-block: 16px;
+}
+.series-episodes button {
+    text-align: left;
+    min-height: 52px;
+}
+.series-episodes small {
+    margin-left: 12px;
+}
+.tv-tile {
+    touch-action: manipulation;
+}
+.guide-tv .guide-compact {
+    display: block;
+}
+.guide-tv-controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-block: 12px;
+}
+.guide-tv .guide-agenda button {
+    min-height: 56px;
+    font-size: 1rem;
 }

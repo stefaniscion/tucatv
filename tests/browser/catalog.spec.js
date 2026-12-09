@@ -26,7 +26,7 @@ const list = (id, items, extra = {}) => ({
 const stamp = (t) => new Date(t).toISOString().replace(/[-:T]/g, '').slice(0, 14) + ' +0000';
 const guide = (title) =>
     `<tv><programme channel="channel-0" start="${stamp(Date.now() - 60000)}" stop="${stamp(Date.now() + 3600000)}"><title>${title}</title></programme></tv>`;
-async function seed(page, lists, lastOpened = {}, favorites = []) {
+async function seed(page, lists, lastOpened = {}, favorites = [], progress = {}) {
     await page.route('https://example.test/logo.svg', (route) =>
         route.fulfill({
             contentType: 'image/svg+xml',
@@ -35,7 +35,7 @@ async function seed(page, lists, lastOpened = {}, favorites = []) {
     );
     await page.goto('/');
     await page.evaluate(
-        async ({ lists, lastOpened, favorites }) => {
+        async ({ lists, lastOpened, favorites, progress }) => {
             const db = await new Promise((resolve, reject) => {
                 const request = indexedDB.open('keyval-store', 1);
                 request.onupgradeneeded = () => request.result.createObjectStore('keyval');
@@ -46,12 +46,13 @@ async function seed(page, lists, lastOpened = {}, favorites = []) {
                 const tx = db.transaction('keyval', 'readwrite');
                 tx.objectStore('keyval').put({ lists, favorites }, 'tucatv');
                 tx.objectStore('keyval').put(lastOpened, 'tuca-last-opened');
+                tx.objectStore('keyval').put(progress, 'tuca-vod-progress');
                 tx.oncomplete = resolve;
                 tx.onerror = () => reject(tx.error);
             });
             db.close();
         },
-        { lists, lastOpened, favorites },
+        { lists, lastOpened, favorites, progress },
     );
     await page.reload();
     await page.getByRole('button', { name: 'Salta intro' }).click();
@@ -102,7 +103,8 @@ test('compact grid keeps channel logos visible', async ({ page }, testInfo) => {
     expect(box.width).toBeGreaterThanOrEqual(24);
     expect(box.height).toBeGreaterThanOrEqual(24);
     await page.screenshot({ path: testInfo.outputPath('compact-grid-logos.png') });
-    await page.getByRole('button', { name: 'Apri la guida TV di Canale 0' }).click();
+    await page.getByRole('button', { name: 'Riproduci Canale 0' }).click({ button: 'right' });
+    await page.locator('.channel-menu').getByRole('button', { name: 'Apri la guida TV di Canale 0' }).click();
     await expect(page.getByRole('heading', { name: 'Guida TV.' })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Canale' })).toHaveValue('channel-0');
 });
@@ -113,7 +115,21 @@ test('grid guide shortcut focuses a channel outside the initial guide batch', as
     });
     await seed(page, [list('a', channels(40))]);
     await page.getByRole('button', { name: 'Vista griglia', exact: true }).click();
-    await page.getByRole('button', { name: 'Apri la guida TV di Canale 23' }).click();
+    const tile = page.getByRole('button', { name: 'Riproduci Canale 23' });
+    await tile.focus();
+    await page.keyboard.press('Shift+F10');
+    const menu = page.locator('.channel-menu');
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(tile).toBeFocused();
+    await page.keyboard.down('Enter');
+    await expect(menu).toBeVisible();
+    await page.keyboard.up('Enter');
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(tile).toBeFocused();
+    await tile.click({ button: 'right' });
+    await menu.getByRole('button', { name: 'Apri la guida TV di Canale 23' }).click();
     const channel = page.getByRole('button', { name: 'Riproduci Canale 23' });
     await expect(channel).toBeVisible();
     await expect(channel).toBeFocused();
@@ -324,3 +340,53 @@ for (const width of [390, 1280]) {
         }
     });
 }
+
+test('series episodes resume in the player and keep playing in the catalogue', async ({ page }) => {
+    await page.addInitScript(() => {
+        const media = HTMLMediaElement.prototype;
+        Object.defineProperties(media, {
+            src: {
+                configurable: true,
+                set() {
+                    this.currentTime = 0;
+                },
+            },
+            duration: { configurable: true, get: () => 120 },
+            currentTime: {
+                configurable: true,
+                get() {
+                    return this.testPosition || 0;
+                },
+                set(value) {
+                    this.testPosition = value;
+                    this.dispatchEvent(new Event('timeupdate'));
+                },
+            },
+        });
+        media.play = function () {
+            this.dispatchEvent(new Event('loadeddata'));
+            this.dispatchEvent(new Event('playing'));
+            return Promise.resolve();
+        };
+    });
+    const first = { name: 'Example S01E01', kind: 'vod', group: 'Series', url: 'https://example.test/series/1.mp4' };
+    const second = { ...first, name: 'Example S01E02', url: 'https://example.test/series/2.mp4' };
+    await seed(page, [list('a', [second, first])], {}, [], { ['a\n' + first.url]: { position: 30, watched: false } });
+    await page.getByRole('button', { name: /Film e serie/ }).click();
+    await page.getByRole('button', { name: 'Vista griglia', exact: true }).click();
+    await expect(page.locator('.tv-tile')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Riproduci Example', exact: true }).click();
+    await expect(page.locator('.series-episodes button')).toHaveCount(2);
+    await page.locator('.series-episodes button').first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByRole('button', { name: 'Riprendi', exact: true }).click();
+    const video = page.locator('video');
+    await expect(video).toHaveJSProperty('currentTime', 30);
+    await page.getByRole('button', { name: 'Avanti di 15 secondi' }).click();
+    await expect(video).toHaveJSProperty('currentTime', 45);
+    await page.getByRole('button', { name: 'Indietro di 15 secondi' }).click();
+    await page.getByRole('button', { name: 'Torna ai canali' }).click();
+    await expect(page.locator('.cinema.mini')).toBeVisible();
+    await expect(video).toHaveJSProperty('currentTime', 30);
+    await expect(page.locator('.series-episodes')).toBeVisible();
+});

@@ -30,6 +30,7 @@ public class PlayerActivity extends Activity {
     private TextView status, title, time;
     private Button pause;
     private SeekBar seek;
+    private Button rewind, forward;
     private LinearLayout overlay;
     private FrameLayout root;
     private boolean seeking, failed;
@@ -121,7 +122,10 @@ public class PlayerActivity extends Activity {
         public void run() {
             if (player != null) {
                 long length = player.getLength();
-                seek.setVisibility(length > 0 && player.isSeekable() ? View.VISIBLE : View.GONE);
+                boolean canSeek = length > 0 && player.isSeekable();
+                seek.setVisibility(canSeek ? View.VISIBLE : View.GONE);
+                rewind.setEnabled(canSeek);
+                forward.setEnabled(canSeek);
                 if (!seeking && length > 0) seek.setProgress((int) ((1000 * player.getTime()) / length));
                 time.setText(length > 0 ? stamp(player.getTime()) + " / " + stamp(length) : "STREAM");
                 pause.setText(player.isPlaying() ? "Ⅱ" : "▶");
@@ -157,27 +161,32 @@ public class PlayerActivity extends Activity {
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(button("←", () -> finish()));
-        ImageView mark = new ImageView(this);
-        mark.setImageResource(R.drawable.tuca_beak);
-        top.addView(mark, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        TextView brand = new TextView(this);
-        brand.setText("TucaTV");
-        brand.setTextColor(orange);
-        brand.setTextSize(22);
-        brand.setTypeface(null, 1);
-        top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        Button back = button("←", this::returnToCatalogue);
+        back.setContentDescription(tr("Back to channels"));
+        top.addView(back);
+        title = new TextView(this);
+        title.setTextColor(Color.WHITE);
+        title.setGravity(Gravity.CENTER);
+        title.setTextSize(24);
+        title.setMaxLines(2);
+        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         top.addView(button("Audio", () -> tracks(false)));
         top.addView(button("CC", () -> tracks(true)));
         overlay.addView(top);
-        Space gap = new Space(this);
-        overlay.addView(gap, new LinearLayout.LayoutParams(1, 0, 1));
-        title = new TextView(this);
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(getResources().getConfiguration().smallestScreenWidthDp >= 600 ? 32 : 23);
-        title.setTypeface(null, 1);
-        title.setMaxLines(2);
-        overlay.addView(title);
+        overlay.addView(new Space(this), new LinearLayout.LayoutParams(1, 0, 1));
+        LinearLayout transport = new LinearLayout(this);
+        transport.setGravity(Gravity.CENTER);
+        rewind = button("↶ 15", () -> jump(-15000));
+        rewind.setContentDescription(tr("Back 15 seconds"));
+        forward = button("15 ↷", () -> jump(15000));
+        forward.setContentDescription(tr("Forward 15 seconds"));
+        pause = button("Ⅱ", this::toggle);
+        pause.setTextSize(26);
+        transport.addView(rewind);
+        transport.addView(pause);
+        transport.addView(forward);
+        overlay.addView(transport);
+        overlay.addView(new Space(this), new LinearLayout.LayoutParams(1, 0, 1));
         status = new TextView(this);
         status.setTextColor(0xffbbbbbb);
         status.setTextSize(12);
@@ -210,8 +219,6 @@ public class PlayerActivity extends Activity {
         LinearLayout controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER_VERTICAL);
         controls.addView(button("|◀", () -> change(-1)));
-        pause = button("Ⅱ", () -> toggle());
-        controls.addView(pause);
         controls.addView(button("▶|", () -> change(1)));
         controls.addView(button("↻", () -> open()));
         controls.addView(button("PiP", () -> pip()));
@@ -265,7 +272,9 @@ public class PlayerActivity extends Activity {
                 service.setSource(
                     getIntent().getStringExtra("queueHandle"),
                     getIntent().getStringExtra("playlistId"),
-                    getIntent().getIntExtra("index", 0)
+                    getIntent().getIntExtra("index", 0),
+                    getIntent().getBooleanExtra("vod", false),
+                    getIntent().getLongExtra("resumeMs", 0)
                 );
                 getIntent().removeExtra("url");
             }
@@ -292,7 +301,9 @@ public class PlayerActivity extends Activity {
             service.setSource(
                 intent.getStringExtra("queueHandle"),
                 intent.getStringExtra("playlistId"),
-                intent.getIntExtra("index", 0)
+                intent.getIntExtra("index", 0),
+                intent.getBooleanExtra("vod", false),
+                intent.getLongExtra("resumeMs", 0)
             );
             intent.removeExtra("url");
         }
@@ -412,6 +423,13 @@ public class PlayerActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (
+                e.getKeyCode() == KeyEvent.KEYCODE_MEDIA_REWIND || e.getKeyCode() == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+            ) {
+                jump(e.getKeyCode() == KeyEvent.KEYCODE_MEDIA_REWIND ? -15000 : 15000);
+                wake();
+                return true;
+            }
             if (e.getKeyCode() == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
                 toggle();
                 wake();
@@ -437,9 +455,21 @@ public class PlayerActivity extends Activity {
         return super.dispatchKeyEvent(e);
     }
 
+    private void jump(long delta) {
+        if (player != null && player.isSeekable() && player.getLength() > 0) player.setTime(
+            Math.max(0, Math.min(player.getLength(), player.getTime() + delta))
+        );
+    }
+
+    private void returnToCatalogue() {
+        if (service != null) service.captureProgress();
+        detachVideo();
+        finish();
+    }
+
     @Override
     public void onBackPressed() {
-        finish();
+        returnToCatalogue();
     }
 
     @Override

@@ -14,7 +14,7 @@ export { sources, lookupGuide, lookupSchedule };
 const DAY = 86400000,
     MAX_BYTES = 256 * 1024 * 1024,
     MIRROR_BACKOFF = 6 * 3600000,
-    IMPORT_CONCURRENCY = 2;
+    IMPORT_CONCURRENCY = 3;
 const EPG_ERRORS = new Set([
     'Invalid or unsupported XMLTV/XZ file.',
     'The guide contains no valid programmes.',

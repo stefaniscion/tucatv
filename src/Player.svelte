@@ -3,6 +3,9 @@
     import { onDestroy } from 'svelte';
     let {
         error = '',
+        mini = false,
+        onexpand,
+        onclose,
         onexternal,
         video,
         channel,
@@ -46,7 +49,8 @@
         else video?.webkitEnterFullscreen?.();
     }
     function seek(value) {
-        if (video && Number.isFinite(duration)) video.currentTime = Number(value);
+        if (video && Number.isFinite(duration) && duration > 0)
+            video.currentTime = Math.max(0, Math.min(duration, Number(value)));
     }
     function keys(e) {
         if (['INPUT', 'SELECT'].includes(e.target.tagName)) return;
@@ -102,6 +106,7 @@
 <section
     class="cinema"
     class:failed={!!error}
+    class:mini
     bind:this={shell}
     onpointermove={wake}
     onfocusin={wake}
@@ -109,105 +114,117 @@
     aria-label={$t('Video player')}
 >
     <div class="video-slot">{@render children()}</div>
-    <button
-        class="video-tap"
-        aria-label={$t('Show controls')}
-        onclick={() => {
-            visible = !visible;
-            if (visible) wake();
-        }}
-        tabindex="-1"
-    ></button>
-    {#if error}<div class="player-failure" role="alert">
-            <span class="failure-icon">!</span>
-            <h3>{$t('Playback unavailable')}</h3>
-            <p>{$t(error)}</p>
-            <div class="actions">
-                <button class="primary" onclick={onexternal}>{$t('Download stream for VLC')}</button><button
-                    onclick={onretry}>{$t('Retry')}</button
+    {#if mini}
+        <div class="mini-controls">
+            <button onclick={onexpand} aria-label={$t('Return to player')}>⛶</button>
+            <button onclick={onclose} aria-label={$t('Stop playback')}>×</button>
+        </div>
+    {:else}
+        <button
+            class="video-tap"
+            aria-label={$t('Show controls')}
+            onclick={() => {
+                visible = !visible;
+                if (visible) wake();
+            }}
+            tabindex="-1"
+        ></button>
+        {#if error}<div class="player-failure" role="alert">
+                <span class="failure-icon">!</span>
+                <h3>{$t('Playback unavailable')}</h3>
+                <p>{$t(error)}</p>
+                <div class="actions">
+                    <button class="primary" onclick={onexternal}>{$t('Download stream for VLC')}</button><button
+                        onclick={onretry}>{$t('Retry')}</button
+                    >
+                </div>
+                <small
+                    >{$t(
+                        'Open the downloaded M3U file in VLC. It contains the private source link: do not share it.',
+                    )}</small
+                >
+            </div>{:else if buffering}<div class="loading-video">
+                <span class="spinner"></span><span>{$t('Connecting to channel…')}</span>
+            </div>{/if}
+        <div class="cinema-ui" class:concealed={!visible && !settings}>
+            <div class="cinema-top">
+                <button onclick={onback} aria-label={$t('Back to channels')}>←</button>
+                <strong class="player-title">{channel.name}</strong>
+                <div class="top-spacer"></div>
+                <button aria-label={$t('Favorite')} aria-pressed={favorite} onclick={onfavorite}
+                    >{favorite ? '♥' : '♡'}</button
+                ><button
+                    onclick={() => {
+                        settings = !settings;
+                        wake();
+                    }}
+                    aria-label={$t('Player settings')}>⚙</button
                 >
             </div>
-            <small
-                >{$t(
-                    'Open the downloaded M3U file in VLC. It contains the private source link: do not share it.',
-                )}</small
-            >
-        </div>{:else if buffering}<div class="loading-video">
-            <span class="spinner"></span><span>{$t('Connecting to channel…')}</span>
-        </div>{/if}
-    <div class="cinema-ui" class:concealed={!visible && !settings}>
-        <div class="cinema-top">
-            <button onclick={onback} aria-label={$t('Back to channels')}>←</button>
-            <div class="player-brand"><img src="/tucatv-mark.svg" alt="" />Tuca<span>TV</span></div>
-            <div class="top-spacer"></div>
-            <button aria-label={$t('Favorite')} aria-pressed={favorite} onclick={onfavorite}
-                >{favorite ? '♥' : '♡'}</button
-            ><button
-                onclick={() => {
-                    settings = !settings;
-                    wake();
-                }}
-                aria-label={$t('Player settings')}>⚙</button
-            >
-        </div>
-        {#if settings}<div class="player-settings">
-                <label
-                    >{$t('Format')}<select value={mode} onchange={(e) => onmode(e.target.value)}
-                        ><option value="auto">{$t('Automatic')}</option><option value="hls">HLS</option><option
-                            value="native">{$t('Native video')}</option
-                        ></select
-                    ></label
-                ><button onclick={onretry}>{$t('↻ Retry connection')}</button><button
-                    onclick={() => {
-                        settings = false;
-                        wake();
-                    }}>{$t('Close')}</button
-                >
-            </div>{/if}
-        <div class="cinema-bottom" class:has-error={!!error}>
-            <p class="eyebrow">{channel.group || $t('YOUR CHANNEL')}</p>
-            <h2>{channel.name}</h2>
-            <p class="programme">{programme?.title || $t('TV guide unavailable')}</p>
-            {#if Number.isFinite(duration) && duration > 0}<div class="timeline">
-                    <span>{stamp(position)}</span><input
-                        aria-label={$t('Video position')}
+            {#if settings}<div class="player-settings">
+                    <label
+                        >{$t('Format')}<select value={mode} onchange={(e) => onmode(e.target.value)}
+                            ><option value="auto">{$t('Automatic')}</option><option value="hls">HLS</option><option
+                                value="native">{$t('Native video')}</option
+                            ></select
+                        ></label
+                    ><button onclick={onretry}>{$t('↻ Retry connection')}</button><button
+                        onclick={() => {
+                            settings = false;
+                            wake();
+                        }}>{$t('Close')}</button
+                    >
+                </div>{/if}
+            {#if !error}<div class="center-controls">
+                    {#if Number.isFinite(duration) && duration > 0}
+                        <button onclick={() => seek(position - 15)} aria-label={$t('Back 15 seconds')}>↶ 15</button>
+                    {:else}<button onclick={onprevious} aria-label={$t('Previous channel')}>|◀</button>{/if}
+                    <button class="main-play" onclick={toggle} aria-label={paused ? $t('Play') : $t('Pause')}
+                        >{paused ? '▶' : 'Ⅱ'}</button
+                    >
+                    {#if Number.isFinite(duration) && duration > 0}
+                        <button onclick={() => seek(position + 15)} aria-label={$t('Forward 15 seconds')}>15 ↷</button>
+                    {:else}<button onclick={onnext} aria-label={$t('Next channel')}>▶|</button>{/if}
+                </div>{/if}
+            <div class="cinema-bottom" class:has-error={!!error}>
+                <p class="eyebrow">{channel.group || $t('YOUR CHANNEL')}</p>
+                <p class="programme">{programme?.title || $t('TV guide unavailable')}</p>
+                {#if Number.isFinite(duration) && duration > 0}<div class="timeline">
+                        <span>{stamp(position)}</span><input
+                            aria-label={$t('Video position')}
+                            type="range"
+                            min="0"
+                            max={duration}
+                            value={position}
+                            oninput={(e) => seek(e.target.value)}
+                        /><span>{stamp(duration)}</span>
+                    </div>{:else}<div class="live-line"></div>{/if}
+                <div class="playback-controls">
+                    <button
+                        aria-label={muted ? $t('Unmute') : $t('Mute')}
+                        onclick={() => {
+                            video.muted = !video.muted;
+                        }}>{muted ? '♪ ×' : '♪'}</button
+                    ><input
+                        class="volume"
+                        aria-label="Volume"
                         type="range"
                         min="0"
-                        max={duration}
-                        value={position}
-                        oninput={(e) => seek(e.target.value)}
-                    /><span>{stamp(duration)}</span>
-                </div>{:else}<div class="live-line"></div>{/if}
-            <div class="playback-controls">
-                <button onclick={onprevious} aria-label={$t('Previous channel')}>|◀</button><button
-                    class="main-play"
-                    onclick={toggle}
-                    aria-label={paused ? $t('Play') : $t('Pause')}>{paused ? '▶' : 'Ⅱ'}</button
-                ><button onclick={onnext} aria-label={$t('Next channel')}>▶|</button><span class="control-divider"
-                ></span><button
-                    aria-label={muted ? $t('Unmute') : $t('Mute')}
-                    onclick={() => {
-                        video.muted = !video.muted;
-                    }}>{muted ? '♪ ×' : '♪'}</button
-                ><input
-                    class="volume"
-                    aria-label="Volume"
-                    type="range"
-                    min="0"
-                    max="1"
-                    step=".05"
-                    value={volume}
-                    oninput={(e) => (video.volume = Number(e.target.value))}
-                />
-                <div class="top-spacer"></div>
-                <span class="status-pill"
-                    >{paused
-                        ? $t('PAUSED')
-                        : Number.isFinite(duration) && duration > 0
-                          ? 'VIDEO'
-                          : $t('NOW PLAYING')}</span
-                ><button onclick={fullscreen} aria-label={$t('Full screen')}>⛶</button>
+                        max="1"
+                        step=".05"
+                        value={volume}
+                        oninput={(e) => (video.volume = Number(e.target.value))}
+                    />
+                    <div class="top-spacer"></div>
+                    <span class="status-pill"
+                        >{paused
+                            ? $t('PAUSED')
+                            : Number.isFinite(duration) && duration > 0
+                              ? 'VIDEO'
+                              : $t('NOW PLAYING')}</span
+                    ><button onclick={fullscreen} aria-label={$t('Full screen')}>⛶</button>
+                </div>
             </div>
         </div>
-    </div>
+    {/if}
 </section>

@@ -362,6 +362,8 @@ public class NativePlayerPlugin extends Plugin {
         });
     }
 
+    private boolean restoredProgress;
+
     private JSObject playbackState() {
         JSObject result = new JSObject();
         PlaybackService service = PlaybackService.current;
@@ -392,7 +394,13 @@ public class NativePlayerPlugin extends Plugin {
 
     @PluginMethod
     public void getPlaybackState(PluginCall call) {
-        getActivity().runOnUiThread(() -> call.resolve(playbackState()));
+        getActivity().runOnUiThread(() -> {
+            ((MainActivity) getActivity()).refreshMiniPlayer();
+            JSObject state = playbackState();
+            state.put("progress", PlaybackService.takeProgress(getContext(), !restoredProgress));
+            restoredProgress = true;
+            call.resolve(state);
+        });
     }
 
     @PluginMethod
@@ -415,7 +423,11 @@ public class NativePlayerPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             PlaybackService service = PlaybackService.current;
             if (service != null) service.stopPlayback();
-            call.resolve(playbackState());
+            ((MainActivity) getActivity()).refreshMiniPlayer();
+            JSObject state = playbackState();
+            state.put("progress", PlaybackService.takeProgress(getContext(), !restoredProgress));
+            restoredProgress = true;
+            call.resolve(state);
         });
     }
 
@@ -466,6 +478,8 @@ public class NativePlayerPlugin extends Plugin {
                 intent.putExtra("queueHandle", token);
                 intent.putExtra("playlistId", call.getString("playlistId", ""));
                 intent.putExtra("index", call.getInt("index", 0));
+                intent.putExtra("vod", Boolean.TRUE.equals(call.getBoolean("vod", false)));
+                intent.putExtra("resumeMs", (long) call.getInt("resumeMs", 0));
                 try {
                     getActivity().startActivity(intent);
                 } catch (Exception error) {

@@ -151,12 +151,12 @@ export async function nativePlaylist(url, onProgress, conditions = {}) {
 }
 export const nativeDeviceInfo = () => (isAndroid ? androidPlayer.deviceInfo() : Promise.resolve({ tv: false }));
 export const playbackState = () => nativeCall('getPlaybackState', {});
-export const resumePlayback = () => androidPlayer.resumePlayback();
-export const stopPlayback = () => androidPlayer.stopPlayback();
+export const resumePlayback = () => nativeCall('resumePlayback', {});
+export const stopPlayback = () => nativeCall('stopPlayback', {});
 export const exitToHome = () => androidPlayer.exitToHome();
 export async function watchPlayback(callback) {
     if (!isDesktop) return androidPlayer.addListener('playbackState', callback);
-    await desktopCall('getPlaybackState', {});
+    const initial = await desktopCall('getPlaybackState', {});
     const bridge = await bridgePromise;
     const listener = (json) => {
         try {
@@ -164,6 +164,7 @@ export async function watchPlayback(callback) {
         } catch {}
     };
     bridge.playbackState.connect(listener);
+    callback(initial);
     return { remove: () => bridge.playbackState.disconnect(listener) };
 }
 

@@ -71,11 +71,19 @@ The [Android tests](android/tests/) can also run directly with a JDK. Browser te
 
 Install the [Python development dependencies](desktop/requirements-dev.txt) before running `npm run format:check` or `npm run format`.
 
+## Playback and catalogue
+
+Use the player controls to skip back or forward by 15 seconds when the stream is seekable. Returning to the catalogue keeps playback in the mini-player. Use the player controls to return to full size or stop playback.
+
+In the channel grid, hold **OK** on a remote, long-press on touch, right-click, or use **Shift+F10** to open channel actions. **Back** closes the menu and restores focus to the channel.
+
+VOD episodes named with a season and episode marker such as `S02E03` or `2x03` appear under one series. TucaTV saves progress locally and offers to resume a partially watched film or episode.
+
 ## Programme guides
 
 In **Settings → Manage EPG**, you can configure playlist-specific XMLTV guides, import local XML and manage Rytec updates. Playlist guides take precedence over Rytec. Channel matching uses the playlist's `tvg-id` and the XMLTV channel ID.
 
-TucaTV refreshes eligible Rytec feeds in parallel and imports programmes for channels in the loaded playlists. It tries alternate mirrors when available and keeps the previous cache if an update fails. Users can update manually, stop a run, inspect errors and clear the cache.
+On Android TV, the guide opens a single-channel agenda with controls for changing channel and time window. TucaTV refreshes eligible Rytec feeds in parallel and imports programmes for channels in the loaded playlists. It tries alternate mirrors when available and keeps the previous cache if an update fails. Users can update manually, stop a run, inspect errors and clear the cache.
 
 The bundled [Rytec catalogue](src/epg/rytec.json) comes from [oe-alliance/EPGImport-Sources](https://github.com/oe-alliance/EPGImport-Sources/blob/main/rytec.sources.xml). Preserve source IDs when updating the catalogue so existing preferences and cached guides remain associated with their sources.
 

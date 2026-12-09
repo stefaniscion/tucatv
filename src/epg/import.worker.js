@@ -64,7 +64,7 @@ self.onmessage = async ({ data }) => {
                 throw Error('The guide exceeds the 256 MiB limit or contains an oversized field.');
             for (let i = 0; i < value.length; i += 65536) {
                 parser.write(decoder.decode(value.subarray(i, i + 65536), { stream: true }));
-                if (batch.length >= 2000) await flush();
+                if (batch.length >= 4000) await flush();
             }
         }
         parser.write(decoder.decode());

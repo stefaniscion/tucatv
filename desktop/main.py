@@ -144,6 +144,13 @@ class Bridge(QObject):
             if method == "getPlaybackState":
                 self.completed.emit(request_id, json.dumps(self.window.playback_state()))
                 return
+            if method in ("resumePlayback", "stopPlayback"):
+                if method == "resumePlayback":
+                    self.window.show_player()
+                else:
+                    self.window.stop_playback()
+                self.completed.emit(request_id, json.dumps(self.window.playback_state()))
+                return
             if method == "play":
                 valid_url(payload.get("url"))
                 self.window.play(payload)
@@ -203,6 +210,17 @@ class Window(QMainWindow):
         self.playlist_id = ""
         self.last_played = None
         self.confirmed = False
+        self.vod = False
+        self.resume_ms = 0
+        saved_progress = self.settings.value("vodProgress", "{}")
+        try:
+            self.saved_progress = json.loads(saved_progress)
+        except (TypeError, ValueError):
+            self.saved_progress = {}
+        self.progress = self.saved_progress.copy()
+        self.known_duration = 0
+        self.last_progress_at = 0
+        self.finished = False
         self.index = 0
         self.dragging = False
         self.tracks_loaded = False
@@ -237,6 +255,8 @@ class Window(QMainWindow):
         self.video.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
         self.video.setStyleSheet("background:black")
         layout.addWidget(self.video, 1)
+        self.player_layout = layout
+        self.mini = False
         self.status = QLabel("")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
@@ -248,7 +268,13 @@ class Window(QMainWindow):
         controls = QHBoxLayout()
         controls.addWidget(self.button("⏮ Previous", lambda: self.step(-1)))
         self.toggle_button = self.button("Pause", self.toggle)
+        self.rewind_button = self.button("↶ 15", lambda: self.jump(-15000))
+        self.forward_button = self.button("15 ↷", lambda: self.jump(15000))
+        self.rewind_button.setAccessibleName(self.tr("Back 15 seconds"))
+        self.forward_button.setAccessibleName(self.tr("Forward 15 seconds"))
+        controls.addWidget(self.rewind_button)
         controls.addWidget(self.toggle_button)
+        controls.addWidget(self.forward_button)
         controls.addWidget(self.button("Next ⏭", lambda: self.step(1)))
         controls.addWidget(self.button("Retry", self.retry))
         controls.addWidget(self.label("Volume"))
@@ -314,13 +340,16 @@ class Window(QMainWindow):
         if not self.engine:
             raise RuntimeError("libVLC unavailable")
         self.player = self.engine.media_player_new()
+        self.attach_video()
+        self.player.video_set_mouse_input(False)
+        self.player.video_set_key_input(False)
+
+    def attach_video(self):
         window_id = int(self.video.winId())
         if sys.platform == "win32":
             self.player.set_hwnd(window_id)
         else:
             self.player.set_xwindow(window_id)
-        self.player.video_set_mouse_input(False)
-        self.player.video_set_key_input(False)
 
     def play(self, payload):
         try:
@@ -339,17 +368,24 @@ class Window(QMainWindow):
             if queue is not None:
                 queue.close()
             raise ValueError("Playback queue unavailable")
+        self.save_progress()
+        self.confirmed = False
         self.queue.close()
         self.queue = queue
         self.playlist_id = payload.get("playlistId", "")
         self.index = max(0, min(int(payload.get("index", 0)), len(self.queue) - 1))
-        self.stack.setCurrentWidget(self.screen)
+        self.vod = bool(payload.get("vod"))
+        self.resume_ms = max(0, int(payload.get("resumeMs", 0)))
+        self.show_player()
         self.retry()
 
     def retry(self):
         if not self.player or not self.queue:
             return
+        self.save_progress()
         self.player.stop()
+        self.finished = False
+        self.known_duration = 0
         item = self.queue[self.index]
         self.title.setText(item["title"])
         self.status.setText(self.tr("Connecting…"))
@@ -366,6 +402,9 @@ class Window(QMainWindow):
 
     def step(self, delta):
         if self.queue:
+            self.save_progress()
+            self.confirmed = False
+            self.resume_ms = 0
             self.index = (self.index + delta) % len(self.queue)
             self.retry()
 
@@ -387,16 +426,89 @@ class Window(QMainWindow):
         elif self.stack.currentWidget() == self.screen:
             self.back()
 
+    def jump(self, delta):
+        if self.player and self.player.is_seekable() and self.player.get_length() > 0:
+            self.player.set_time(max(0, min(self.player.get_length(), self.player.get_time() + delta)))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if getattr(self, "mini", False):
+            self.place_mini()
+
+    def place_mini(self):
+        width = min(320, self.stack.width() // 3)
+        height = width * 9 // 16
+        self.video.setGeometry(self.stack.width() - width - 16, self.stack.height() - height - 16, width, height)
+        self.video.raise_()
+
     def back(self):
+        self.save_progress()
+        self.stack.setCurrentWidget(self.web)
+        if self.player and self.queue:
+            self.mini = True
+            self.video.setParent(self.stack)
+            self.attach_video()
+            self.place_mini()
+            self.video.show()
+        self.web.setFocus()
+        self.bridge.playbackState.emit(json.dumps(self.playback_state()))
+
+    def show_player(self):
+        if self.mini:
+            self.mini = False
+            self.video.setParent(self.screen)
+            self.player_layout.insertWidget(1, self.video, 1)
+            self.attach_video()
+            self.video.show()
+        self.stack.setCurrentWidget(self.screen)
+        self.toggle_button.setFocus()
+
+    def stop_playback(self):
+        self.save_progress()
         self.timer.stop()
         if self.player:
             self.player.stop()
+        self.confirmed = False
+        self.queue.close()
+        self.queue = PlaybackQueue()
+        if self.mini:
+            self.mini = False
+            self.video.setParent(self.screen)
+            self.player_layout.insertWidget(1, self.video, 1)
+            self.attach_video()
+            self.video.show()
         self.stack.setCurrentWidget(self.web)
 
+    def save_progress(self, ended=False):
+        if not self.vod or not self.confirmed or not self.player or not self.queue or (self.finished and not ended):
+            return
+        duration, position = self.player.get_length(), self.player.get_time()
+        if duration > 0:
+            self.known_duration = duration
+        if self.known_duration <= 0 or (not ended and position < 5000):
+            return
+        url = self.queue[self.index]["url"]
+        key = self.playlist_id + "|" + url
+        entry = {
+            "url": url,
+            "playlistId": self.playlist_id,
+            "position": position,
+            "duration": self.known_duration,
+            "ended": ended,
+            "at": int(time.time() * 1000),
+        }
+        self.progress[key] = entry
+        self.saved_progress[key] = entry
+        self.settings.setValue("vodProgress", json.dumps(self.saved_progress))
+
     def playback_state(self):
+        entries = list(self.progress.values())
+        self.progress.clear()
         return {
-            "available": self.stack.currentWidget() == self.screen and bool(self.queue),
+            "available": bool(self.queue),
+            "title": self.title.text(),
             "lastPlayed": self.last_played,
+            "progress": entries,
         }
 
     def update_player(self):
@@ -421,7 +533,19 @@ class Window(QMainWindow):
             self.status.setText(self.tr("Playback ended"))
         else:
             self.status.setText("")
-        self.seek.setEnabled(bool(self.player.is_seekable()))
+        can_seek = bool(self.player.is_seekable()) and self.player.get_length() > 0
+        self.seek.setEnabled(can_seek)
+        self.rewind_button.setEnabled(can_seek)
+        self.forward_button.setEnabled(can_seek)
+        if self.resume_ms and can_seek:
+            self.player.set_time(min(self.resume_ms, self.player.get_length()))
+            self.resume_ms = 0
+        if state == self.vlc.State.Ended and not self.finished:
+            self.finished = True
+            self.save_progress(True)
+        elif not self.finished and time.monotonic() - self.last_progress_at > 5:
+            self.last_progress_at = time.monotonic()
+            self.save_progress()
         if not self.dragging:
             self.seek.setValue(max(0, int(self.player.get_position() * 1000)))
 
@@ -443,6 +567,7 @@ class Window(QMainWindow):
             self.tracks_loaded = self.audio.count() > 0
 
     def closeEvent(self, event):
+        self.save_progress()
         self.timer.stop()
         if self.player:
             self.player.stop()

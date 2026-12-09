@@ -59,8 +59,13 @@ export function filterCatalogue(items, query, group, favorites) {
     const liked = group === '__favorites' ? new Set(favorites) : null;
     return items.filter(
         (c) =>
-            (group === '__all' || (liked ? liked.has(c.url) : c.group === group)) &&
-            (!q || c.name.toLocaleLowerCase('it').includes(q)),
+            (group === '__all' ||
+                (liked
+                    ? liked.has(c.url) || c.episodes?.some((episode) => liked.has(episode.url))
+                    : c.group === group || c.episodes?.some((episode) => episode.group === group))) &&
+            (!q ||
+                c.name.toLocaleLowerCase('it').includes(q) ||
+                c.episodes?.some((episode) => episode.name.toLocaleLowerCase('it').includes(q))),
     );
 }
 export function currentGuide(programs, clock) {
