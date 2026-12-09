@@ -29,7 +29,7 @@ public class MainActivity extends BridgeActivity {
     private FrameLayout mini;
     private PlaybackService miniService;
     private IVLCVout miniOutput;
-    private boolean catalogueResumed, keyboardVisible;
+    private boolean catalogueResumed, keyboardVisible, openingPlayer;
     private float miniAspect = 16f / 9f;
     private float horizontal = 1,
         vertical = 1;
@@ -71,6 +71,7 @@ public class MainActivity extends BridgeActivity {
         IMedia.VideoTrack track = service.player.getCurrentVideoTrack();
         if (track != null) setAspect(track.width, track.height, track.sarNum, track.sarDen);
         SurfaceView surface = new SurfaceView(this);
+        VideoHandoff.keepAttachedSurface(surface);
         mini.addView(surface, new FrameLayout.LayoutParams(-1, -1));
         content.addView(mini, new FrameLayout.LayoutParams(dp(140), dp(79), Gravity.TOP | Gravity.LEFT));
         TextView close = new TextView(this);
@@ -87,10 +88,7 @@ public class MainActivity extends BridgeActivity {
         close.setFocusable(false);
         mini.addView(close, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP | Gravity.END));
         mini.setClickable(true);
-        mini.setOnClickListener(view -> {
-            closeMiniPlayer();
-            startActivity(new Intent(this, PlayerActivity.class));
-        });
+        mini.setOnClickListener(view -> openCurrentPlayer());
         mini.setFocusable(false);
         mini.setOnTouchListener(
             new View.OnTouchListener() {
@@ -150,9 +148,25 @@ public class MainActivity extends BridgeActivity {
                 })
             );
             updateMiniPlacement();
+            service.handoff.show(mini, surface);
         } catch (IllegalStateException unavailable) {
             closeMiniPlayer();
         }
+    }
+
+    void openCurrentPlayer() {
+        if (openingPlayer) return;
+        PlaybackService service = PlaybackService.current;
+        FrameLayout frame = mini;
+        Runnable open = () -> {
+            openingPlayer = false;
+            if (!catalogueResumed || isFinishing() || service == null || !service.hasSession()) return;
+            closeMiniPlayer();
+            startActivity(new Intent(this, PlayerActivity.class));
+        };
+        openingPlayer = true;
+        if (frame != null && service != null) service.handoff.capture(frame, open);
+        else open.run();
     }
 
     private float fraction(float value, int range) {

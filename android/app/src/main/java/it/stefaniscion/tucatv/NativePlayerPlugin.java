@@ -411,8 +411,7 @@ public class NativePlayerPlugin extends Plugin {
                 call.reject(tr("No playback in progress."));
                 return;
             }
-            Intent intent = new Intent(getActivity(), PlayerActivity.class);
-            getActivity().startActivity(intent);
+            ((MainActivity) getActivity()).openCurrentPlayer();
             call.resolve();
         });
     }

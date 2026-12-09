@@ -47,7 +47,7 @@ public class PlayerActivity extends Activity {
     private Button previous, next;
     private LinearLayout overlay;
     private FrameLayout root;
-    private boolean seeking, failed, pipSession;
+    private boolean seeking, failed, pipSession, returningToCatalogue;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final int orange = Color.rgb(255, 138, 36);
 
@@ -352,8 +352,10 @@ public class PlayerActivity extends Activity {
     private void attachVideo() {
         if (player != null && !attached && visible) {
             player.attachViews(video, null, false, false);
-            player.setVideoTrackEnabled(true);
             attached = true;
+            VideoHandoff.keepAttachedSurface(video);
+            player.setVideoTrackEnabled(true);
+            if (service != null && !getIntent().hasExtra("url")) service.handoff.show(root, video);
         }
     }
 
@@ -466,7 +468,9 @@ public class PlayerActivity extends Activity {
         ) return false;
         if (isInPictureInPictureMode()) return true;
         try {
-            return enterPictureInPictureMode(pipParams());
+            boolean entered = enterPictureInPictureMode(pipParams());
+            if (entered) pipSession = true;
+            return entered;
         } catch (IllegalStateException | IllegalArgumentException | SecurityException unavailable) {
             return false;
         }
@@ -567,10 +571,17 @@ public class PlayerActivity extends Activity {
     }
 
     private void returnToCatalogue() {
+        if (returningToCatalogue) return;
         if (service != null) service.captureProgress();
         if (trySystemPip()) return;
-        detachVideo();
-        finish();
+        returningToCatalogue = true;
+        Runnable leave = () -> {
+            if (isFinishing() || isDestroyed()) return;
+            detachVideo();
+            finish();
+        };
+        if (attached && service != null) service.handoff.capture(video, leave);
+        else leave.run();
     }
 
     @Override
@@ -594,7 +605,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onStop() {
         visible = false;
-        detachVideo();
+        if (!pipSession) detachVideo();
         super.onStop();
     }
 

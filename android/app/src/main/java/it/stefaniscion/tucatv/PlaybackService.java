@@ -87,6 +87,7 @@ public class PlaybackService extends Service {
     public static final String TOGGLE = "it.stefaniscion.tucatv.TOGGLE",
         STOP = "it.stefaniscion.tucatv.STOP";
     public MediaPlayer player;
+    final VideoHandoff handoff = new VideoHandoff();
     private LibVLC engine;
     private MediaSession session;
     private AudioManager audio;
@@ -311,6 +312,7 @@ public class PlaybackService extends Service {
     }
 
     public void open() {
+        handoff.clear();
         stopped = false;
         JSONObject item;
         try {
@@ -378,6 +380,7 @@ public class PlaybackService extends Service {
     }
 
     public void stopPlayback() {
+        handoff.clear();
         saveProgress(false);
         stopped = true;
         if (player != null) player.stop();
