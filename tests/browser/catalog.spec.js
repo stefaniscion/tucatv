@@ -352,6 +352,12 @@ test('series episodes resume in the player and keep playing in the catalogue', a
                 },
             },
             duration: { configurable: true, get: () => 120 },
+            seekable: {
+                configurable: true,
+                get() {
+                    return { length: this.testUnseekable ? 0 : 1, start: () => 0, end: () => 120 };
+                },
+            },
             currentTime: {
                 configurable: true,
                 get() {
@@ -382,11 +388,25 @@ test('series episodes resume in the player and keep playing in the catalogue', a
     await page.getByRole('button', { name: 'Riprendi', exact: true }).click();
     const video = page.locator('video');
     await expect(video).toHaveJSProperty('currentTime', 30);
+    await video.evaluate((element) => {
+        element.testUnseekable = true;
+        element.dispatchEvent(new Event('progress'));
+    });
+    await expect(page.getByRole('button', { name: 'Indietro di 15 secondi' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Avanti di 15 secondi' })).toHaveCount(0);
+    await video.evaluate((element) => {
+        element.testUnseekable = false;
+        element.dispatchEvent(new Event('progress'));
+    });
     await page.getByRole('button', { name: 'Avanti di 15 secondi' }).click();
     await expect(video).toHaveJSProperty('currentTime', 45);
     await page.getByRole('button', { name: 'Indietro di 15 secondi' }).click();
     await page.getByRole('button', { name: 'Torna ai canali' }).click();
-    await expect(page.locator('.cinema.mini')).toBeVisible();
+    const mini = page.locator('.cinema.mini');
+    await expect(mini).toBeVisible();
+    const bounds = await mini.boundingBox();
+    expect(bounds.width).toBeLessThanOrEqual(248);
+    expect(bounds.height).toBeLessThanOrEqual(140);
     await expect(video).toHaveJSProperty('currentTime', 30);
     await expect(page.locator('.series-episodes')).toBeVisible();
 });

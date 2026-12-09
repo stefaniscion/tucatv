@@ -1,8 +1,10 @@
 package it.stefaniscion.tucatv;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -10,6 +12,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -19,7 +22,7 @@ import org.videolan.libvlc.util.VLCVideoLayout;
 
 public class MainActivity extends BridgeActivity {
 
-    private VLCVideoLayout mini;
+    private FrameLayout mini;
     private PlaybackService miniService;
     private boolean catalogueResumed;
 
@@ -36,29 +39,62 @@ public class MainActivity extends BridgeActivity {
         if (miniService == service) return;
         closeMiniPlayer();
         FrameLayout content = findViewById(android.R.id.content);
-        mini = new VLCVideoLayout(this);
-        mini.setBackgroundColor(Color.BLACK);
-        int width = Math.min(dp(280), getResources().getDisplayMetrics().widthPixels / 3);
-        FrameLayout.LayoutParams placement = new FrameLayout.LayoutParams(
-            width,
-            (width * 9) / 16,
-            Gravity.BOTTOM | Gravity.END
-        );
-        placement.setMargins(dp(12), dp(12), dp(16), dp(16));
-        content.addView(mini, placement);
+        // VLCVideoLayout changes its own layout parameters to MATCH_PARENT when attached.
+        // Keep it inside an app-owned, clipped frame with the desired screen bounds.
+        mini = new FrameLayout(this);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(Color.BLACK);
+        background.setCornerRadius(dp(10));
+        mini.setBackground(background);
+        mini.setClipToOutline(true);
+        mini.setElevation(dp(8));
+        VLCVideoLayout video = new VLCVideoLayout(this);
+        mini.addView(video, new FrameLayout.LayoutParams(-1, -1));
+        content.addView(mini, miniPlacement());
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextColor(Color.WHITE);
+        close.setTextSize(20);
+        close.setGravity(Gravity.CENTER);
+        close.setBackgroundColor(0x99000000);
+        close.setContentDescription(I18n.text(this, "Stop playback"));
+        close.setOnClickListener(view -> {
+            closeMiniPlayer();
+            service.stopPlayback();
+        });
+        close.setFocusable(false);
+        mini.addView(close, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP | Gravity.END));
         mini.setOnClickListener(v -> {
             closeMiniPlayer();
             startActivity(new Intent(this, PlayerActivity.class));
         });
         mini.setFocusable(false);
         try {
-            service.player.attachViews(mini, null, false, false);
+            service.player.attachViews(video, null, false, true);
             service.player.setVideoTrackEnabled(true);
             miniService = service;
         } catch (IllegalStateException unavailable) {
             content.removeView(mini);
             mini = null;
         }
+    }
+
+    private FrameLayout.LayoutParams miniPlacement() {
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int width = Math.min(dp(248), Math.min((metrics.widthPixels * 2) / 5, (metrics.heightPixels * 2) / 5));
+        FrameLayout.LayoutParams placement = new FrameLayout.LayoutParams(
+            width,
+            (width * 9) / 16,
+            Gravity.BOTTOM | Gravity.END
+        );
+        placement.setMargins(dp(12), dp(12), dp(16), dp(16));
+        return placement;
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        if (mini != null) mini.setLayoutParams(miniPlacement());
     }
 
     private void closeMiniPlayer() {

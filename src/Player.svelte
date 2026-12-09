@@ -27,6 +27,7 @@
         volume = $state(1),
         duration = $state(0),
         position = $state(0),
+        seekWindow = $state(null),
         buffering = $state(true),
         settings = $state(false),
         hideTimer;
@@ -49,8 +50,8 @@
         else video?.webkitEnterFullscreen?.();
     }
     function seek(value) {
-        if (video && Number.isFinite(duration) && duration > 0)
-            video.currentTime = Math.max(0, Math.min(duration, Number(value)));
+        if (video && seekWindow)
+            video.currentTime = Math.max(seekWindow.start, Math.min(seekWindow.end, Number(value)));
     }
     function keys(e) {
         if (['INPUT', 'SELECT'].includes(e.target.tagName)) return;
@@ -74,6 +75,18 @@
             volume = v.volume;
             duration = v.duration;
             position = v.currentTime;
+            const ranges = v.seekable;
+            seekWindow = null;
+            if (Number.isFinite(duration) && duration > 0) {
+                for (let i = 0; i < ranges.length; i++) {
+                    const start = ranges.start(i),
+                        end = ranges.end(i);
+                    if (end > start && position >= start && position <= end) {
+                        seekWindow = { start, end };
+                        break;
+                    }
+                }
+            }
         };
         const waiting = () => (buffering = true);
         const ready = () => {
@@ -81,7 +94,9 @@
             update();
             wake();
         };
-        ['timeupdate', 'durationchange', 'play', 'pause', 'volumechange'].forEach((e) => v.addEventListener(e, update));
+        ['timeupdate', 'durationchange', 'progress', 'emptied', 'play', 'pause', 'volumechange'].forEach((e) =>
+            v.addEventListener(e, update),
+        );
         v.addEventListener('waiting', waiting);
         v.addEventListener('loadstart', waiting);
         v.addEventListener('loadeddata', ready);
@@ -89,7 +104,7 @@
         v.addEventListener('error', ready);
         update();
         return () => {
-            ['timeupdate', 'durationchange', 'play', 'pause', 'volumechange'].forEach((e) =>
+            ['timeupdate', 'durationchange', 'progress', 'emptied', 'play', 'pause', 'volumechange'].forEach((e) =>
                 v.removeEventListener(e, update),
             );
             v.removeEventListener('waiting', waiting);
@@ -176,30 +191,42 @@
                     >
                 </div>{/if}
             {#if !error}<div class="center-controls">
-                    {#if Number.isFinite(duration) && duration > 0}
-                        <button onclick={() => seek(position - 15)} aria-label={$t('Back 15 seconds')}>↶ 15</button>
-                    {:else}<button onclick={onprevious} aria-label={$t('Previous channel')}>|◀</button>{/if}
+                    {#if seekWindow && position > seekWindow.start}
+                        <button
+                            class="jump-control"
+                            onclick={() => seek(position - 15)}
+                            aria-label={$t('Back 15 seconds')}><span aria-hidden="true">↶</span>15</button
+                        >
+                    {:else}<span class="transport-space"></span>{/if}
                     <button class="main-play" onclick={toggle} aria-label={paused ? $t('Play') : $t('Pause')}
                         >{paused ? '▶' : 'Ⅱ'}</button
                     >
-                    {#if Number.isFinite(duration) && duration > 0}
-                        <button onclick={() => seek(position + 15)} aria-label={$t('Forward 15 seconds')}>15 ↷</button>
-                    {:else}<button onclick={onnext} aria-label={$t('Next channel')}>▶|</button>{/if}
+                    {#if seekWindow && position < seekWindow.end}
+                        <button
+                            class="jump-control"
+                            onclick={() => seek(position + 15)}
+                            aria-label={$t('Forward 15 seconds')}><span aria-hidden="true">↷</span>15</button
+                        >
+                    {:else}<span class="transport-space"></span>{/if}
                 </div>{/if}
             <div class="cinema-bottom" class:has-error={!!error}>
                 <p class="eyebrow">{channel.group || $t('YOUR CHANNEL')}</p>
                 <p class="programme">{programme?.title || $t('TV guide unavailable')}</p>
-                {#if Number.isFinite(duration) && duration > 0}<div class="timeline">
+                {#if seekWindow}<div class="timeline">
                         <span>{stamp(position)}</span><input
                             aria-label={$t('Video position')}
                             type="range"
-                            min="0"
-                            max={duration}
+                            min={seekWindow.start}
+                            max={seekWindow.end}
                             value={position}
                             oninput={(e) => seek(e.target.value)}
                         /><span>{stamp(duration)}</span>
                     </div>{:else}<div class="live-line"></div>{/if}
                 <div class="playback-controls">
+                    {#if !seekWindow}
+                        <button onclick={onprevious} aria-label={$t('Previous channel')}>|◀</button>
+                        <button onclick={onnext} aria-label={$t('Next channel')}>▶|</button>
+                    {/if}
                     <button
                         aria-label={muted ? $t('Unmute') : $t('Mute')}
                         onclick={() => {

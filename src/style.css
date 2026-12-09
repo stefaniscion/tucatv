@@ -3313,21 +3313,50 @@ body,
     align-items: center;
     gap: clamp(12px, 5vw, 72px);
 }
-.center-controls button {
+.cinema .cinema-ui button {
+    background: transparent;
+    border-color: transparent;
+    text-shadow: 0 1px 5px #000;
+}
+.cinema .cinema-ui button:is(:hover, :focus-visible) {
+    background: #ffffff19;
+}
+.cinema .cinema-ui button:focus-visible {
+    outline: 2px solid #ff8a24;
+    outline-offset: 2px;
+}
+.center-controls button,
+.transport-space {
+    width: 52px;
     min-width: 52px;
     min-height: 52px;
-    background: #191714e8;
     border-radius: 50%;
+}
+.center-controls .main-play {
+    font-size: clamp(24px, 5vw, 46px);
+}
+.jump-control {
+    display: grid;
+    place-content: center;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+.jump-control span {
+    font-size: 23px;
 }
 .cinema.mini {
     position: fixed;
     inset: auto 16px 16px auto;
-    width: min(32vw, 360px);
-    min-width: min(180px, 90vw);
+    width: min(38vw, 38vh, 248px);
+    min-width: 0;
     height: auto;
     min-height: 0;
     aspect-ratio: 16 / 9;
     z-index: 20;
+}
+.mini-controls button {
+    border: 0;
+    background: transparent;
 }
 .mini-controls {
     position: absolute;

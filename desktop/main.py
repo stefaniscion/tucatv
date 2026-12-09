@@ -243,6 +243,12 @@ class Window(QMainWindow):
         self.page.setWebChannel(self.channel)
         self.web.load(QUrl("tucatv://app/"))
         self.screen = QWidget()
+        self.screen.setStyleSheet(
+            "QPushButton { background: transparent; color: #f5f5f5; border: 1px solid transparent; "
+            "border-radius: 16px; padding: 3px 8px; } "
+            "QPushButton:hover { background: #ffffff22; } "
+            "QPushButton:focus { border-color: #ff8a24; }"
+        )
         layout = QVBoxLayout(self.screen)
         layout.setContentsMargins(16, 12, 16, 12)
         top = QHBoxLayout()
@@ -272,6 +278,9 @@ class Window(QMainWindow):
         self.forward_button = self.button("15 ↷", lambda: self.jump(15000))
         self.rewind_button.setAccessibleName(self.tr("Back 15 seconds"))
         self.forward_button.setAccessibleName(self.tr("Forward 15 seconds"))
+        self.rewind_button.hide()
+        self.forward_button.hide()
+        self.seek.hide()
         controls.addWidget(self.rewind_button)
         controls.addWidget(self.toggle_button)
         controls.addWidget(self.forward_button)
@@ -436,7 +445,7 @@ class Window(QMainWindow):
             self.place_mini()
 
     def place_mini(self):
-        width = min(320, self.stack.width() // 3)
+        width = min(248, self.stack.width() * 2 // 5, self.stack.height() * 2 // 5)
         height = width * 9 // 16
         self.video.setGeometry(self.stack.width() - width - 16, self.stack.height() - height - 16, width, height)
         self.video.raise_()
@@ -533,10 +542,11 @@ class Window(QMainWindow):
             self.status.setText(self.tr("Playback ended"))
         else:
             self.status.setText("")
-        can_seek = bool(self.player.is_seekable()) and self.player.get_length() > 0
-        self.seek.setEnabled(can_seek)
-        self.rewind_button.setEnabled(can_seek)
-        self.forward_button.setEnabled(can_seek)
+        position, duration = self.player.get_time(), self.player.get_length()
+        can_seek = bool(self.player.is_seekable()) and duration > 0 and position >= 0
+        self.seek.setVisible(can_seek)
+        self.rewind_button.setVisible(can_seek and position > 0)
+        self.forward_button.setVisible(can_seek and position < duration)
         if self.resume_ms and can_seek:
             self.player.set_time(min(self.resume_ms, self.player.get_length()))
             self.resume_ms = 0

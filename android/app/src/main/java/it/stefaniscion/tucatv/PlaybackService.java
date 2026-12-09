@@ -339,8 +339,12 @@ public class PlaybackService extends Service {
         playPlayback();
     }
 
+    boolean canChange(int step) {
+        return queue != null && index + step >= 0 && index + step < queue.length();
+    }
+
     public void change(int step) {
-        if (queue != null && index + step >= 0 && index + step < queue.length()) {
+        if (canChange(step)) {
             resumeMs = 0;
             index += step;
             open();

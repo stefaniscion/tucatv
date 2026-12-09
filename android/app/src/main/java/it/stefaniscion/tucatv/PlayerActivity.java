@@ -2,9 +2,12 @@ package it.stefaniscion.tucatv;
 
 import android.app.*;
 import android.content.*;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.*;
 import android.util.Rational;
@@ -31,6 +34,7 @@ public class PlayerActivity extends Activity {
     private Button pause;
     private SeekBar seek;
     private Button rewind, forward;
+    private Button previous, next;
     private LinearLayout overlay;
     private FrameLayout root;
     private boolean seeking, failed;
@@ -41,11 +45,12 @@ public class PlayerActivity extends Activity {
         return (int) (n * getResources().getDisplayMetrics().density);
     }
 
-    private GradientDrawable background(int color) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(dp(12));
-        return d;
+    private GradientDrawable controlShape(int color, boolean focused) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(24));
+        if (focused) shape.setStroke(dp(2), orange);
+        return shape;
     }
 
     private void applyImmersiveMode() {
@@ -84,19 +89,28 @@ public class PlayerActivity extends Activity {
         b.setTextColor(Color.WHITE);
         b.setTextSize(15);
         b.setAllCaps(false);
-        b.setMinWidth(dp(48));
-        b.setMinimumHeight(dp(48));
-        b.setPadding(dp(14), 0, dp(14), 0);
-        b.setBackground(background(0xcc202020));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(50));
-        lp.setMargins(dp(4), 0, dp(4), 0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setPadding(dp(6), 0, dp(6), 0);
+        b.setGravity(Gravity.CENTER);
+        b.setStateListAnimator(null);
+        b.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
+        StateListDrawable outline = new StateListDrawable();
+        outline.addState(new int[] { android.R.attr.state_focused }, controlShape(0x492b231b, true));
+        outline.addState(new int[] {}, controlShape(Color.TRANSPARENT, false));
+        b.setBackground(
+            new RippleDrawable(ColorStateList.valueOf(0x44ffffff), outline, controlShape(Color.WHITE, false))
+        );
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(48));
+        lp.setMargins(dp(3), 0, dp(3), 0);
         b.setLayoutParams(lp);
         b.setOnClickListener(v -> {
             action.run();
             wake();
         });
         b.setOnFocusChangeListener((v, focus) -> {
-            b.setBackground(background(focus ? orange : 0xcc202020));
             if (focus) wake();
         });
         return b;
@@ -121,18 +135,28 @@ public class PlayerActivity extends Activity {
     private final Runnable update = new Runnable() {
         public void run() {
             if (player != null) {
-                long length = player.getLength();
-                boolean canSeek = length > 0 && player.isSeekable();
+                long length = player.getLength(),
+                    position = player.getTime();
+                boolean canSeek = length > 0 && position >= 0 && player.isSeekable();
                 seek.setVisibility(canSeek ? View.VISIBLE : View.GONE);
-                rewind.setEnabled(canSeek);
-                forward.setEnabled(canSeek);
-                if (!seeking && length > 0) seek.setProgress((int) ((1000 * player.getTime()) / length));
-                time.setText(length > 0 ? stamp(player.getTime()) + " / " + stamp(length) : "STREAM");
+                showJump(rewind, canSeek && position > 0);
+                showJump(forward, canSeek && position < length);
+                if (!seeking && canSeek) seek.setProgress((int) ((1000 * position) / length));
+                time.setVisibility(canSeek ? View.VISIBLE : View.GONE);
+                if (canSeek) time.setText(stamp(position) + " / " + stamp(length));
                 pause.setText(player.isPlaying() ? "Ⅱ" : "▶");
+                pause.setContentDescription(tr(player.isPlaying() ? "Pause" : "Play"));
+                previous.setVisibility(service != null && service.canChange(-1) ? View.VISIBLE : View.GONE);
+                next.setVisibility(service != null && service.canChange(1) ? View.VISIBLE : View.GONE);
                 handler.postDelayed(this, 700);
             }
         }
     };
+
+    private void showJump(Button button, boolean available) {
+        if (!available && button.hasFocus()) pause.requestFocus();
+        button.setVisibility(available ? View.VISIBLE : View.INVISIBLE);
+    }
 
     @Override
     public void onCreate(Bundle state) {
@@ -162,16 +186,20 @@ public class PlayerActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         Button back = button("←", this::returnToCatalogue);
+        back.setTextSize(24);
         back.setContentDescription(tr("Back to channels"));
         top.addView(back);
         title = new TextView(this);
         title.setTextColor(Color.WHITE);
         title.setGravity(Gravity.CENTER);
-        title.setTextSize(24);
+        title.setTextSize(19);
+        title.setShadowLayer(dp(3), 0, dp(1), Color.BLACK);
         title.setMaxLines(2);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(button("Audio", () -> tracks(false)));
-        top.addView(button("CC", () -> tracks(true)));
+        Button more = button("⋯", () -> showOptions(top.getChildAt(top.getChildCount() - 1)));
+        more.setTextSize(25);
+        more.setContentDescription(tr("Player settings"));
+        top.addView(more);
         overlay.addView(top);
         overlay.addView(new Space(this), new LinearLayout.LayoutParams(1, 0, 1));
         LinearLayout transport = new LinearLayout(this);
@@ -181,7 +209,10 @@ public class PlayerActivity extends Activity {
         forward = button("15 ↷", () -> jump(15000));
         forward.setContentDescription(tr("Forward 15 seconds"));
         pause = button("Ⅱ", this::toggle);
-        pause.setTextSize(26);
+        pause.setTextSize(34);
+        pause.setContentDescription(tr("Play"));
+        rewind.setVisibility(View.INVISIBLE);
+        forward.setVisibility(View.INVISIBLE);
         transport.addView(rewind);
         transport.addView(pause);
         transport.addView(forward);
@@ -214,35 +245,30 @@ public class PlayerActivity extends Activity {
             }
         );
         overlay.addView(seek);
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout controls = new LinearLayout(this);
-        controls.setGravity(Gravity.CENTER_VERTICAL);
-        controls.addView(button("|◀", () -> change(-1)));
-        controls.addView(button("▶|", () -> change(1)));
-        controls.addView(button("↻", () -> open()));
-        controls.addView(button("PiP", () -> pip()));
-        controls.addView(
-            button("Stop", () -> {
-                if (service != null) service.stopPlayback();
-                finish();
-            })
-        );
-        controls.addView(
-            button("Fit", () -> {
-                if (player != null) player.setVideoScale(
-                    player.getVideoScale() == MediaPlayer.ScaleType.SURFACE_BEST_FIT
-                        ? MediaPlayer.ScaleType.SURFACE_FILL
-                        : MediaPlayer.ScaleType.SURFACE_BEST_FIT
-                );
-            })
-        );
+        seek.setVisibility(View.GONE);
         time = new TextView(this);
-        time.setTextColor(0xffaaaaaa);
-        time.setPadding(dp(12), 0, 0, 0);
-        controls.addView(time);
-        scroll.addView(controls);
-        overlay.addView(scroll);
+        time.setTextColor(0xffdedede);
+        time.setGravity(Gravity.END);
+        time.setVisibility(View.GONE);
+        overlay.addView(time);
+        LinearLayout controls = new LinearLayout(this);
+        controls.setGravity(Gravity.CENTER);
+        previous = button("|◀", () -> change(-1));
+        previous.setContentDescription(tr("Previous channel"));
+        previous.setVisibility(View.GONE);
+        next = button("▶|", () -> change(1));
+        next.setContentDescription(tr("Next channel"));
+        next.setVisibility(View.GONE);
+        Button audio = button("♪", () -> tracks(false));
+        audio.setTextSize(22);
+        audio.setContentDescription(tr("Audio track"));
+        Button captions = button("CC", () -> tracks(true));
+        captions.setContentDescription(tr("Subtitles"));
+        controls.addView(previous);
+        controls.addView(audio);
+        controls.addView(captions);
+        controls.addView(next);
+        overlay.addView(controls);
         setContentView(root);
         Intent playback = new Intent(this, PlaybackService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(playback);
@@ -337,6 +363,41 @@ public class PlayerActivity extends Activity {
             service.change(step);
             title.setText(service.title);
         }
+    }
+
+    private void showOptions(View anchor) {
+        PopupMenu options = new PopupMenu(this, anchor);
+        options.getMenu().add(0, 1, 0, tr("Retry"));
+        options.getMenu().add(0, 2, 0, tr("Fit"));
+        if (
+            Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature("android.software.picture_in_picture")
+        ) options.getMenu().add(0, 3, 0, "PiP");
+        options.getMenu().add(0, 4, 0, tr("Stop playback"));
+        options.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 1:
+                    open();
+                    break;
+                case 2:
+                    if (player != null) player.setVideoScale(
+                        player.getVideoScale() == MediaPlayer.ScaleType.SURFACE_BEST_FIT
+                            ? MediaPlayer.ScaleType.SURFACE_FILL
+                            : MediaPlayer.ScaleType.SURFACE_BEST_FIT
+                    );
+                    break;
+                case 3:
+                    pip();
+                    break;
+                case 4:
+                    if (service != null) service.stopPlayback();
+                    finish();
+                    break;
+                default:
+                    return false;
+            }
+            return true;
+        });
+        options.show();
     }
 
     private void open() {
