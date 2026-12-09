@@ -349,13 +349,31 @@ public class PlayerActivity extends Activity {
         }
     }
 
+    private static SurfaceView surfaceIn(View view) {
+        if (view instanceof SurfaceView) return (SurfaceView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                SurfaceView surface = surfaceIn(group.getChildAt(i));
+                if (surface != null) return surface;
+            }
+        }
+        return null;
+    }
+
+    private static void keepAttachedSurface(View view) {
+        SurfaceView surface = surfaceIn(view);
+        if (Build.VERSION.SDK_INT >= 34 && surface != null) surface.setSurfaceLifecycle(
+            SurfaceView.SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT
+        );
+    }
+
     private void attachVideo() {
         if (player != null && !attached && visible) {
             player.attachViews(video, null, false, false);
             attached = true;
-            VideoHandoff.keepAttachedSurface(video);
+            keepAttachedSurface(video);
             player.setVideoTrackEnabled(true);
-            if (service != null && !getIntent().hasExtra("url")) service.handoff.show(root, video);
         }
     }
 
@@ -575,13 +593,8 @@ public class PlayerActivity extends Activity {
         if (service != null) service.captureProgress();
         if (trySystemPip()) return;
         returningToCatalogue = true;
-        Runnable leave = () -> {
-            if (isFinishing() || isDestroyed()) return;
-            detachVideo();
-            finish();
-        };
-        if (attached && service != null) service.handoff.capture(video, leave);
-        else leave.run();
+        detachVideo();
+        finish();
     }
 
     @Override

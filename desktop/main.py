@@ -528,6 +528,8 @@ class Window(QMainWindow):
         return {
             "available": bool(self.queue),
             "title": self.title.text(),
+            "url": self.queue[self.index]["url"] if self.queue else "",
+            "playlistId": self.playlist_id,
             "lastPlayed": self.last_played,
             "progress": entries,
         }

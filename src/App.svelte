@@ -281,6 +281,44 @@
                   ) || item
                 : item;
         });
+    let playingChannel = $derived.by(() => {
+        if (!currentPlayback) return null;
+        const owner = currentPlayback.playlistId || currentPlayback.lastPlayed?.playlistId;
+        const url = currentPlayback.url || currentPlayback.lastPlayed?.url;
+        return lists.find((list) => list.id === owner)?.channels.find((channel) => channel.url === url);
+    });
+    let tickerGuide = $state.raw(null);
+    let tickerProgramme = $derived.by(() => {
+        if (!playingChannel?.tvg || kind(playingChannel) !== 'live') return '';
+        const owner = currentPlayback.playlistId || currentPlayback.lastPlayed?.playlistId;
+        const local =
+            owner === active
+                ? programs.find(
+                      (item) => item.channel === playingChannel.tvg && item.start <= clock && item.end > clock,
+                  )
+                : null;
+        return local?.title || (tickerGuide?.channel === playingChannel.tvg ? tickerGuide.title : '');
+    });
+    $effect(() => {
+        const channel = playingChannel;
+        const time = clock;
+        const revision = $epgState.revision;
+        if (!channel?.tvg || kind(channel) !== 'live') return;
+        let cancelled = false;
+        lookupGuide(
+            [channel.tvg],
+            enabledSources().map((source) => source.id),
+            time,
+        )
+            .then((items) => {
+                if (!cancelled) tickerGuide = items.find((item) => item.start <= time && item.end > time) || null;
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    });
+
     async function save() {
         try {
             await set('tucatv', { lists, favorites: $state.snapshot(favorites) });
@@ -963,7 +1001,12 @@
 
 <svelte:window onkeydown={keys} onlanguagechange={refreshDeviceLocale} onfocus={refreshDeviceLocale} />
 {#if intro}<Intro ondone={() => (intro = false)} />{/if}
-<div class="shell tv-mode tv-first" class:android-shell={isAndroid} inert={intro}>
+<div
+    class="shell tv-mode tv-first"
+    class:android-shell={isAndroid}
+    class:with-playback-bar={!!currentPlayback}
+    inert={intro}
+>
     <aside>
         <a class="brand" href="#home" onclick={() => nav('playlists')}
             ><img class="brand-mark" src="/tucatv-mark.svg" alt={$t('Toucan beak')} /> TucaTV<span class="beta"
@@ -987,16 +1030,7 @@
             aria-label={$t('Settings')}
             class:chosen={page === 'settings' || page === 'epg'}
             onclick={() => nav('settings')}>⚙ <span>{$t('Settings')}</span></button
-        >{#if currentPlayback}<div class="current-playback">
-                <button
-                    class="resume-player"
-                    onclick={returnToPlayer}
-                    aria-label={$t('Return to player: ') + currentPlayback.title}
-                    >▶ <span>{$t('Return to player')}<small>{currentPlayback.title}</small></span></button
-                ><button class="stop-current" onclick={stopCurrent} aria-label={$t('Stop playback')}
-                    >■ <span>{$t('Stop')}</span></button
-                >
-            </div>{/if}
+        >
         <div class="asidebottom">
             <span class="dot"></span>
             {$t('Everything on your device')}
@@ -1456,6 +1490,26 @@
             >
         </footer>
     </main>
+    {#if currentPlayback}
+        <section class="playback-bar" aria-label={$t('Currently playing')}>
+            <span class="playback-label">{$t('Currently playing')}</span>
+            <div class="playback-marquee">
+                <div class="playback-track">
+                    {#each [false, true] as duplicate}
+                        <span class="playback-headline" aria-hidden={duplicate}>
+                            <strong>{currentPlayback.title}</strong>
+                            {#if tickerProgramme}<span class="playback-programme"> — {tickerProgramme}</span>{/if}
+                        </span>
+                    {/each}
+                </div>
+            </div>
+            <div class="playback-actions">
+                <button onclick={returnToPlayer} aria-label={$t('Return to player: ') + currentPlayback.title}>▶</button
+                >
+                <button onclick={stopCurrent} aria-label={$t('Stop playback')}>■</button>
+            </div>
+        </section>
+    {/if}
 </div>
 
 {#if resumeItem}

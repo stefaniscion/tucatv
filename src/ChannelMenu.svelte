@@ -8,6 +8,17 @@
         dialog,
         origin;
 
+    const headingId = $props.id();
+
+    function dismissOutside(event) {
+        if (event.target !== dialog) return;
+        const { left, right, top, bottom } = dialog.getBoundingClientRect();
+        if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) {
+            event.preventDefault();
+            dialog.close();
+        }
+    }
+
     async function open(item, tile) {
         menu = item;
         origin = tile;
@@ -114,13 +125,15 @@
 <dialog
     class="channel-menu"
     bind:this={dialog}
+    aria-labelledby={headingId}
+    onpointerdown={dismissOutside}
     onclose={() => {
         menu = null;
         focusControl(origin);
     }}
 >
     {#if menu}
-        <h2>{menu.name}</h2>
+        <h2 id={headingId}>{menu.name}</h2>
         <button
             aria-pressed={favorites.includes(menu.url)}
             onclick={() => {
@@ -128,7 +141,7 @@
                 dialog.close();
             }}
         >
-            {favorites.includes(menu.url) ? $t('Remove from favorites: ') : $t('Add to favorites: ')}{menu.name}
+            {favorites.includes(menu.url) ? $t('Remove from favorites') : $t('Add to favorites')}
         </button>
         {#if guide && menu.tvg}
             <button
@@ -138,9 +151,8 @@
                     guide(channel);
                 }}
             >
-                {$t('Open TV guide for ') + menu.name}
+                {$t('Open TV guide')}
             </button>
         {/if}
-        <button onclick={() => dialog.close()}>{$t('Close')}</button>
     {/if}
 </dialog>

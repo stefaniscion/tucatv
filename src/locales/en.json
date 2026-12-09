@@ -138,8 +138,8 @@
     "Remote control catalogue": "Remote control catalogue",
     "of": "of",
     "Play ": "Play ",
-    "Remove from favorites: ": "Remove from favorites: ",
-    "Add to favorites: ": "Add to favorites: ",
+    "Remove from favorites": "Remove from favorites",
+    "Add to favorites": "Add to favorites",
     "Favorite: ": "Favorite: ",
     "No items found. Change the category or search.": "No items found. Change the category or search.",
     "Arrows: move selection · OK: open · Back: return to menu": "Arrows: move selection · OK: open · Back: return to menu",
@@ -324,7 +324,7 @@
     "Channels": "Channels",
     "Untitled programme": "Untitled programme",
     "No programme information": "No programme information",
-    "Open TV guide for ": "Open TV guide for ",
+    "Open TV guide": "Open TV guide",
     "Load more channels": "Load more channels",
     "Channel": "Channel",
     "No programme information in this time window.": "No programme information in this time window.",
@@ -346,5 +346,6 @@
     "Later": "Later",
     "Now": "Now",
     "Arrows: move selection · OK: open · Hold OK for more actions": "Arrows: move selection · OK: open · Hold OK for more actions",
-    "Season": "Season"
+    "Season": "Season",
+    "Currently playing": "Currently playing"
 }

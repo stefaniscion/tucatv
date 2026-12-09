@@ -32,13 +32,13 @@ test('settings language switches immediately and survives reload; device mode fo
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('combobox', { name: 'Language', exact: true })).toHaveValue('device');
 });
-test('unsupported device languages fall back to English', async ({ browser }) => {
-    const context = await browser.newContext({ locale: 'fr-FR' });
+test('unsupported device languages fall back to English', async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ locale: 'fr-FR', baseURL });
     await context.addInitScript(() =>
         localStorage.setItem('tucatv-epg-settings', JSON.stringify({ automatic: false })),
     );
     const page = await context.newPage();
-    await page.goto('http://127.0.0.1:4173/');
+    await page.goto('/');
     await page.getByRole('button', { name: 'Skip intro' }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(page.getByRole('combobox', { name: 'Language', exact: true })).toHaveValue('device');

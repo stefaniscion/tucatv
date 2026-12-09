@@ -371,6 +371,8 @@ public class NativePlayerPlugin extends Plugin {
         result.put("available", available);
         if (available) {
             result.put("title", service.title);
+            result.put("url", service.getCurrentUrl());
+            result.put("playlistId", service.getPlaylistId());
             result.put("playing", service.player.isPlaying());
             result.put("status", tr(service.status));
         }
@@ -395,7 +397,6 @@ public class NativePlayerPlugin extends Plugin {
     @PluginMethod
     public void getPlaybackState(PluginCall call) {
         getActivity().runOnUiThread(() -> {
-            ((MainActivity) getActivity()).refreshMiniPlayer();
             JSObject state = playbackState();
             state.put("progress", PlaybackService.takeProgress(getContext(), !restoredProgress));
             restoredProgress = true;
@@ -411,7 +412,7 @@ public class NativePlayerPlugin extends Plugin {
                 call.reject(tr("No playback in progress."));
                 return;
             }
-            ((MainActivity) getActivity()).openCurrentPlayer();
+            getActivity().startActivity(new Intent(getActivity(), PlayerActivity.class));
             call.resolve();
         });
     }
@@ -422,7 +423,6 @@ public class NativePlayerPlugin extends Plugin {
             PlaybackService service = PlaybackService.current;
             if (service != null) service.stopPlayback();
             PlayerActivity.dismissSystemPip();
-            ((MainActivity) getActivity()).refreshMiniPlayer();
             JSObject state = playbackState();
             state.put("progress", PlaybackService.takeProgress(getContext(), !restoredProgress));
             restoredProgress = true;

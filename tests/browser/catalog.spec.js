@@ -104,7 +104,7 @@ test('compact grid keeps channel logos visible', async ({ page }, testInfo) => {
     expect(box.height).toBeGreaterThanOrEqual(24);
     await page.screenshot({ path: testInfo.outputPath('compact-grid-logos.png') });
     await page.getByRole('button', { name: 'Riproduci Canale 0' }).click({ button: 'right' });
-    await page.locator('.channel-menu').getByRole('button', { name: 'Apri la guida TV di Canale 0' }).click();
+    await page.locator('.channel-menu').getByRole('button', { name: 'Apri la guida TV', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Guida TV.' })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Canale' })).toHaveValue('channel-0');
 });
@@ -129,7 +129,7 @@ test('grid guide shortcut focuses a channel outside the initial guide batch', as
     await page.keyboard.press('Escape');
     await expect(tile).toBeFocused();
     await tile.click({ button: 'right' });
-    await menu.getByRole('button', { name: 'Apri la guida TV di Canale 23' }).click();
+    await menu.getByRole('button', { name: 'Apri la guida TV', exact: true }).click();
     const channel = page.getByRole('button', { name: 'Riproduci Canale 23' });
     await expect(channel).toBeVisible();
     await expect(channel).toBeFocused();
@@ -443,6 +443,94 @@ test('shelf touch hold opens actions without playing and leaves no plus button',
     await tile.dispatchEvent('click');
     await expect(menu).toBeVisible();
     await expect(page.locator('.cinema')).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    await expect(menu.getByRole('heading', { name: 'Canale 0', exact: true })).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Aggiungi ai preferiti', exact: true })).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Chiudi', exact: true })).toHaveCount(0);
+    await page.mouse.click(1, 1);
+    await expect(menu).toBeHidden();
     await expect(tile).toBeFocused();
+    await page.keyboard.press('Shift+F10');
+    await expect(menu).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event('tuca-back')));
+    await expect(menu).toBeHidden();
+    await expect(tile).toBeFocused();
+});
+
+test('Android puts the playing channel and programme in a bottom bar', async ({ page }) => {
+    await page.addInitScript(() => {
+        let playing = true;
+        window.androidBridge = {};
+        window.Capacitor = {
+            PluginHeaders: [
+                {
+                    name: 'NativePlayer',
+                    methods: [
+                        ...[
+                            'getPlaybackState',
+                            'deviceInfo',
+                            'setLanguage',
+                            'stopPlayback',
+                            'resumePlayback',
+                            'image',
+                        ].map((name) => ({ name, rtype: 'promise' })),
+                        { name: 'addListener', rtype: 'callback' },
+                    ],
+                },
+            ],
+            nativeCallback: async () => 'playback-listener',
+            nativePromise: async (_, name) => {
+                if (name === 'stopPlayback') playing = false;
+                if (name === 'getPlaybackState' || name === 'stopPlayback') {
+                    return {
+                        available: playing,
+                        title: 'Canale 0',
+                        playlistId: 'a',
+                        url: 'https://example.test/live/0',
+                    };
+                }
+                return {};
+            },
+        };
+    });
+    await page.setViewportSize({ width: 390, height: 800 });
+    await seed(page, [list('a', channels(4))]);
+    await page.evaluate(async () => {
+        const db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open('keyval-store', 1);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction('keyval', 'readwrite');
+            tx.objectStore('keyval').put(
+                {
+                    local: true,
+                    programs: [
+                        {
+                            channel: 'channel-0',
+                            title: 'Notiziario',
+                            start: Date.now() - 60000,
+                            end: Date.now() + 60000,
+                        },
+                    ],
+                },
+                'tuca-epg-a',
+            );
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+    });
+    await page.reload();
+    await page.getByRole('button', { name: 'Salta intro' }).click();
+    const bar = page.getByRole('region', { name: 'Attualmente in riproduzione' });
+    await expect(bar).toBeVisible();
+    await expect(bar.locator('.playback-headline').first()).toHaveText(/Canale 0.*Notiziario/);
+    const main = await page.locator('main').boundingBox();
+    const bottom = await bar.boundingBox();
+    expect(bottom.y).toBeGreaterThanOrEqual(main.y + main.height - 1);
+    expect(bottom.y + bottom.height).toBeLessThanOrEqual(801);
+    await expect(bar.getByRole('button', { name: /Torna al player/ })).toBeVisible();
+    await bar.getByRole('button', { name: 'Interrompi riproduzione' }).click();
+    await expect(bar).toBeHidden();
 });

@@ -138,8 +138,8 @@
     "Remote control catalogue": "Catalogo per telecomando",
     "of": "di",
     "Play ": "Riproduci ",
-    "Remove from favorites: ": "Rimuovi dai preferiti: ",
-    "Add to favorites: ": "Aggiungi ai preferiti: ",
+    "Remove from favorites": "Rimuovi dai preferiti",
+    "Add to favorites": "Aggiungi ai preferiti",
     "Favorite: ": "Preferito: ",
     "No items found. Change the category or search.": "Nessun titolo trovato. Cambia categoria o ricerca.",
     "Arrows: move selection · OK: open · Back: return to menu": "Frecce: sposta la selezione · OK: apri · Indietro: torna al menu",
@@ -324,7 +324,7 @@
     "Channels": "Canali",
     "Untitled programme": "Programma senza titolo",
     "No programme information": "Nessuna informazione sul programma",
-    "Open TV guide for ": "Apri la guida TV di ",
+    "Open TV guide": "Apri la guida TV",
     "Load more channels": "Carica altri canali",
     "Channel": "Canale",
     "No programme information in this time window.": "Nessuna informazione sui programmi in questa fascia oraria.",
@@ -346,5 +346,6 @@
     "Later": "Dopo",
     "Now": "Adesso",
     "Arrows: move selection · OK: open · Hold OK for more actions": "Frecce: sposta la selezione · OK: apri · Tieni premuto OK per altre azioni",
-    "Season": "Stagione"
+    "Season": "Stagione",
+    "Currently playing": "Attualmente in riproduzione"
 }
