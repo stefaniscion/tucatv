@@ -226,8 +226,12 @@ class Window(QMainWindow):
         self.tracks_loaded = False
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
+        self.catalogue = QWidget()
+        self.catalogue_layout = QVBoxLayout(self.catalogue)
+        self.catalogue_layout.setContentsMargins(0, 0, 0, 0)
         self.web = QWebEngineView()
-        self.stack.addWidget(self.web)
+        self.catalogue_layout.addWidget(self.web)
+        self.stack.addWidget(self.catalogue)
         self.profile = QWebEngineProfile("TucaTV", self)
         data = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
         self.profile.setPersistentStoragePath(str(Path(data) / "web"))
@@ -447,15 +451,19 @@ class Window(QMainWindow):
     def place_mini(self):
         width = min(248, self.stack.width() * 2 // 5, self.stack.height() * 2 // 5)
         height = width * 9 // 16
-        self.video.setGeometry(self.stack.width() - width - 16, self.stack.height() - height - 16, width, height)
+        gap = 12
+        self.catalogue_layout.setContentsMargins(0, 0, 0, height + 2 * gap)
+        self.video.setGeometry(
+            self.catalogue.width() - width - gap, self.catalogue.height() - height - gap, width, height
+        )
         self.video.raise_()
 
     def back(self):
         self.save_progress()
-        self.stack.setCurrentWidget(self.web)
+        self.stack.setCurrentWidget(self.catalogue)
         if self.player and self.queue:
             self.mini = True
-            self.video.setParent(self.stack)
+            self.video.setParent(self.catalogue)
             self.attach_video()
             self.place_mini()
             self.video.show()
@@ -465,6 +473,7 @@ class Window(QMainWindow):
     def show_player(self):
         if self.mini:
             self.mini = False
+            self.catalogue_layout.setContentsMargins(0, 0, 0, 0)
             self.video.setParent(self.screen)
             self.player_layout.insertWidget(1, self.video, 1)
             self.attach_video()
@@ -482,11 +491,12 @@ class Window(QMainWindow):
         self.queue = PlaybackQueue()
         if self.mini:
             self.mini = False
+            self.catalogue_layout.setContentsMargins(0, 0, 0, 0)
             self.video.setParent(self.screen)
             self.player_layout.insertWidget(1, self.video, 1)
             self.attach_video()
             self.video.show()
-        self.stack.setCurrentWidget(self.web)
+        self.stack.setCurrentWidget(self.catalogue)
 
     def save_progress(self, ended=False):
         if not self.vod or not self.confirmed or not self.player or not self.queue or (self.finished and not ended):

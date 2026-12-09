@@ -3344,10 +3344,17 @@ body,
 .jump-control span {
     font-size: 23px;
 }
+.shell.mini-docked {
+    --mini-width: min(38vw, 38dvh, 248px);
+    --mini-gutter: 12px;
+    --mini-bottom: max(var(--mini-gutter), env(safe-area-inset-bottom));
+    height: calc(100dvh - var(--mini-width) * 9 / 16 - var(--mini-gutter) - var(--mini-bottom));
+}
 .cinema.mini {
     position: fixed;
-    inset: auto 16px 16px auto;
-    width: min(38vw, 38vh, 248px);
+    inset: auto max(var(--mini-gutter), env(safe-area-inset-right)) max(var(--mini-gutter), env(safe-area-inset-bottom))
+        auto;
+    width: var(--mini-width);
     min-width: 0;
     height: auto;
     min-height: 0;

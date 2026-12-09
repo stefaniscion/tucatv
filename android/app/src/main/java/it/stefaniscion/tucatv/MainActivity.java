@@ -23,6 +23,9 @@ import org.videolan.libvlc.util.VLCVideoLayout;
 public class MainActivity extends BridgeActivity {
 
     private FrameLayout mini;
+    private View catalogue;
+    private int catalogueBottomMargin;
+    private boolean keyboardVisible;
     private PlaybackService miniService;
     private boolean catalogueResumed;
 
@@ -73,6 +76,7 @@ public class MainActivity extends BridgeActivity {
             service.player.attachViews(video, null, false, true);
             service.player.setVideoTrackEnabled(true);
             miniService = service;
+            updateMiniPlacement();
         } catch (IllegalStateException unavailable) {
             content.removeView(mini);
             mini = null;
@@ -91,10 +95,29 @@ public class MainActivity extends BridgeActivity {
         return placement;
     }
 
+    private void updateMiniPlacement() {
+        int dockHeight = 0;
+        if (mini != null) {
+            FrameLayout.LayoutParams placement = miniPlacement();
+            FrameLayout.LayoutParams current = (FrameLayout.LayoutParams) mini.getLayoutParams();
+            if (placement.width != current.width || placement.height != current.height) mini.setLayoutParams(placement);
+            mini.setVisibility(keyboardVisible ? View.GONE : View.VISIBLE);
+            if (!keyboardVisible) dockHeight = placement.height + placement.topMargin + placement.bottomMargin;
+        }
+        if (catalogue != null && catalogue.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) catalogue.getLayoutParams();
+            int bottomMargin = catalogueBottomMargin + dockHeight;
+            if (params.bottomMargin != bottomMargin) {
+                params.bottomMargin = bottomMargin;
+                catalogue.setLayoutParams(params);
+            }
+        }
+    }
+
     @Override
     public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
-        if (mini != null) mini.setLayoutParams(miniPlacement());
+        updateMiniPlacement();
     }
 
     private void closeMiniPlayer() {
@@ -102,9 +125,12 @@ public class MainActivity extends BridgeActivity {
             miniService.player.setVideoTrackEnabled(false);
             miniService.player.detachViews();
         }
-        if (mini != null) ((FrameLayout) findViewById(android.R.id.content)).removeView(mini);
+        if (mini != null) {
+            ((FrameLayout) findViewById(android.R.id.content)).removeView(mini);
+            mini = null;
+            updateMiniPlacement();
+        }
         miniService = null;
-        mini = null;
     }
 
     @Override
@@ -168,12 +194,17 @@ public class MainActivity extends BridgeActivity {
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightNavigationBars(
             false
         );
-        View content = findViewById(android.R.id.content);
+        FrameLayout content = findViewById(android.R.id.content);
+        catalogue = content.getChildAt(0);
+        if (
+            catalogue != null && catalogue.getLayoutParams() instanceof FrameLayout.LayoutParams
+        ) catalogueBottomMargin = ((FrameLayout.LayoutParams) catalogue.getLayoutParams()).bottomMargin;
         content.setBackgroundColor(Color.BLACK);
         if (bridge != null && bridge.getWebView() != null) bridge.getWebView().setBackgroundColor(Color.BLACK);
         ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             Insets keyboard = insets.getInsets(WindowInsetsCompat.Type.ime());
+            keyboardVisible = insets.isVisible(WindowInsetsCompat.Type.ime());
             Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
             // Keep status/navigation bars and keyboard clear, without a whole column
             // reserved for the side camera cutout in landscape. Insets update on rotation.
@@ -183,6 +214,7 @@ public class MainActivity extends BridgeActivity {
                 bars.right,
                 Math.max(Math.max(bars.bottom, cutout.bottom), keyboard.bottom)
             );
+            updateMiniPlacement();
             return WindowInsetsCompat.CONSUMED;
         });
         ViewCompat.requestApplyInsets(content);

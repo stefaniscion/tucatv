@@ -407,6 +407,16 @@ test('series episodes resume in the player and keep playing in the catalogue', a
     const bounds = await mini.boundingBox();
     expect(bounds.width).toBeLessThanOrEqual(248);
     expect(bounds.height).toBeLessThanOrEqual(140);
+    for (const viewport of [
+        { width: 390, height: 800 },
+        { width: 1280, height: 720 },
+    ]) {
+        await page.setViewportSize(viewport);
+        const dock = await mini.boundingBox();
+        const catalogue = await page.locator('main').boundingBox();
+        expect(catalogue.y + catalogue.height).toBeLessThanOrEqual(dock.y);
+        expect(dock.y + dock.height).toBeLessThan(viewport.height);
+    }
     await expect(video).toHaveJSProperty('currentTime', 30);
     await expect(page.locator('.series-episodes')).toBeVisible();
 });
